@@ -12,6 +12,7 @@ interface TriagePayload {
   recommended_resource: string;
   language_detected: string;
   flags: string[];
+  ai_powered?: boolean;
 }
 
 type QuestionId = "opening" | "hardest" | "support" | "previous_support";
@@ -59,7 +60,7 @@ function Chat() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  function handleSubmit(rawText: string) {
+  async function handleSubmit(rawText: string) {
     const text = rawText.trim();
     if (!text || finished) return;
 
@@ -107,7 +108,7 @@ function Chat() {
       return;
     }
 
-    const triage = buildTriage(newAnswers);
+    const triage = await fetchAITriage(newAnswers);
     const closingMessage = buildRecommendationMessage(triage.classification);
     finalizeWithTriage(closingMessage, triage, newAnswers);
   }
@@ -227,6 +228,34 @@ function Chat() {
       </button>
     </div>
   );
+}
+
+const QUESTION_LABELS: Record<QuestionId, string> = {
+  opening: "How have you been feeling today, or what brought you here?",
+  hardest: "How long has this been feeling this heavy, and what has been the hardest part lately?",
+  support: "Do you have anyone around you right now who feels safe to lean on?",
+  previous_support: "Have you used any mental health support before, and what was that like for you?",
+};
+
+async function fetchAITriage(answers: CheckInAnswer[]): Promise<TriagePayload> {
+  try {
+    const entries = answers.map((a) => ({
+      question: QUESTION_LABELS[QUESTION_FLOW[a.step - 1]] ?? `Question ${a.step}`,
+      answer: a.answer,
+    }));
+
+    const res = await fetch("/api/triage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entries }),
+    });
+
+    if (!res.ok) throw new Error(`API returned ${res.status}`);
+    return (await res.json()) as TriagePayload;
+  } catch {
+    // API unavailable — fall back to client-side rule-based triage
+    return buildTriage(answers);
+  }
 }
 
 function buildNextPrompt(question: QuestionId, lastUserText: string): string {

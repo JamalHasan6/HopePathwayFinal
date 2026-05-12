@@ -4,6 +4,7 @@ import { createServer } from "http";
 import { Server } from "socket.io";
 import sessionRoutes from "./routes/session";
 import adminRoutes from "./routes/admin";
+import triageRoutes from "./routes/triage";
 
 const app = express();
 const httpServer = createServer(app);
@@ -19,6 +20,7 @@ app.use(express.json());
 
 app.use("/api/session", sessionRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/triage", triageRoutes);
 
 app.get("/", (_req, res) => {
   res.json({
