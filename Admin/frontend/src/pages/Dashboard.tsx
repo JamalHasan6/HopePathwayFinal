@@ -52,6 +52,12 @@ export default function Dashboard() {
     const interval = setInterval(fetchSessions, 30000);
 
     // Real-time updates via socket.io — connect directly to backend
+    if (!SOCKET_URL) {
+      return () => {
+        clearInterval(interval);
+      };
+    }
+
     const socket = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
     socket.on('connect_error', () => { /* backend may not be running, silently ignore */ });
 

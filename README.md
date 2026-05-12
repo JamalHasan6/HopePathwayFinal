@@ -183,13 +183,14 @@ This is enough for early/demo hosting. Add a managed Azure database later for sc
 #### User frontend (`frontend`)
 
 - `VITE_API_BASE_URL` (optional)
-  - Leave empty if `/api` is reverse proxied to backend
+  - Leave empty if `/api` is reverse proxied to backend (frontend will use relative `/api/...` paths)
   - Set to backend URL if calling backend directly (for example `https://your-backend.azurewebsites.net`)
 
 #### Admin frontend (`Admin/frontend`)
 
 - `VITE_API_BASE_URL` (same behavior as above)
 - `VITE_SOCKET_URL` (Socket.IO server URL, for example `https://your-backend.azurewebsites.net`)
+  - If explicitly set to an empty value, Socket.IO live updates are disabled and polling continues
 
 ### Deployment flow
 
