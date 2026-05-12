@@ -3,8 +3,9 @@ import { Session } from '../types';
 import SessionsTable from '../components/SessionsTable';
 import SessionDetailPanel from '../components/SessionDetailPanel';
 import styles from './Sessions.module.css';
+import API from '../config/api';
 
-const API_URL = '/api/admin/sessions';
+const API_URL = `${API.endpoints.admin}/sessions`;
 
 const FILTERS = [
   { value: 'all', label: 'All' },

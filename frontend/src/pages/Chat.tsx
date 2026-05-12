@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import ChatBubble from "../components/ChatBubble";
 import ProgressBar from "../components/ProgressBar";
 import { CheckInAnswer, ResultType } from "../types";
+import API from "../config/api";
 type Classification = "self_guided" | "hub_referral" | "peer_support" | "crisis";
 
 interface TriagePayload {
@@ -53,7 +54,7 @@ function Chat() {
     // Guard: only create if we don't already have a session
     if (sessionIdRef.current) return;
     const controller = new AbortController();
-    fetch("/api/session", { method: "POST", signal: controller.signal })
+    fetch(`${API.endpoints.session}`, { method: "POST", signal: controller.signal })
       .then((r) => r.json())
       .then((data) => { sessionIdRef.current = data.sessionId; })
       .catch(() => { /* backend unavailable — continue without persistence */ });
@@ -76,7 +77,7 @@ function Chat() {
 
     // Persist answer to backend (fire-and-forget)
     if (sessionIdRef.current) {
-      fetch(`/api/session/${sessionIdRef.current}/answer`, {
+      fetch(`${API.endpoints.session}/${sessionIdRef.current}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ step: currentStep + 1, answer: text }),
@@ -131,7 +132,7 @@ function Chat() {
 
     // Create a fresh session in the backend
     sessionIdRef.current = null;
-    fetch("/api/session", { method: "POST" })
+    fetch(`${API.endpoints.session}`, { method: "POST" })
       .then((r) => r.json())
       .then((data) => { sessionIdRef.current = data.sessionId; })
       .catch(() => {});
@@ -154,7 +155,7 @@ function Chat() {
       // Persist completed session to backend DB
       if (sessionIdRef.current) {
         try {
-          await fetch(`/api/session/${sessionIdRef.current}/complete`, {
+          await fetch(`${API.endpoints.session}/${sessionIdRef.current}/complete`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -248,7 +249,7 @@ async function fetchAITriage(answers: CheckInAnswer[]): Promise<TriagePayload> {
       answer: a.answer,
     }));
 
-    const res = await fetch("/api/triage", {
+    const res = await fetch(`${API.endpoints.triage}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ entries }),
