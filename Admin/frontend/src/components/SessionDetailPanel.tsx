@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Session, ResultType } from '../types';
 import API from '../config/api';
 import styles from './SessionDetailPanel.module.css';
-import { apiUrl } from '../config';
 
 interface Props {
   session: Session | null;

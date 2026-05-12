@@ -6,7 +6,6 @@ import StatCard from '../components/StatCard';
 import SessionsTable from '../components/SessionsTable';
 import SessionDetailPanel from '../components/SessionDetailPanel';
 import styles from './Dashboard.module.css';
-import { apiUrl, SOCKET_DISABLED, SOCKET_URL } from '../config';
 
 const API_URL = `${API.endpoints.admin}/sessions`;
 
