@@ -30,14 +30,17 @@ app.use(express_1.default.json());
 app.use("/api/session", session_1.default);
 app.use("/api/admin", admin_1.default);
 app.use("/api/triage", triage_1.default);
-// Serve admin dashboard static files
+// Serve admin dashboard
 const adminDistPath = path_1.default.join(__dirname, 'admin');
+// Admin static files (assets, index.html)
 app.use('/admin', express_1.default.static(adminDistPath, { maxAge: '1h' }));
-// Admin SPA fallback (only for routes without file extensions)
-app.get(/^\/admin\/?$|^\/admin\/(?!.*\.)/, (_req, res) => {
+// Admin SPA fallback - serves index.html for all /admin routes that aren't files
+app.use('/admin', (_req, res) => {
     res.sendFile(path_1.default.join(adminDistPath, 'index.html'), (err) => {
-        if (err)
-            res.status(404).json({ error: 'Admin dashboard not found' });
+        if (err) {
+            console.error('Failed to serve admin dashboard:', err);
+            res.status(404).send('Admin dashboard not found');
+        }
     });
 });
 app.get("/", (_req, res) => {
