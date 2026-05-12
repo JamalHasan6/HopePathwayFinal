@@ -63,11 +63,17 @@ jobs:
       - name: Verify Azure login
         run: az account show
 
-      - name: 'Deploy to Azure Web App'
-        id: deploy-to-webapp
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: 'hpb'
-          slot-name: 'Production'
-          package: ./backend
+      - name: Create backend deployment archive
+        run: |
+          cd backend
+          zip -r ../backend.zip . -x ".git/*"
+
+      - name: Deploy to Azure Web App via Azure CLI
+        run: |
+          RG=$(az webapp show --name hpb --query resourceGroup -o tsv)
+          az webapp deploy \
+            --resource-group "$RG" \
+            --name hpb \
+            --src-path backend.zip \
+            --type zip
           
