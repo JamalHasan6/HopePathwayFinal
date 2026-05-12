@@ -61,7 +61,7 @@ jobs:
       - name: Login to Azure
         uses: azure/login@v3
         with:
-          auth-type: SERVICE_PRINCIPAL
+          auth-type: OIDC
           client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_D71687FC464D4C51B36E128FC50C355D }}
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_F19EDDCD3B9C4FA6A51F599C07840F85 }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_5838E37753D64507A3C773B9FD04AAB7 }}
