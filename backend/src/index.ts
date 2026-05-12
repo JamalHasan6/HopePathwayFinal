@@ -20,6 +20,13 @@ app.use(express.json());
 app.use("/api/session", sessionRoutes);
 app.use("/api/admin", adminRoutes);
 
+app.get("/", (_req, res) => {
+  res.json({
+    message: "Hope Pathways backend is running",
+    health: "/api/health",
+  });
+});
+
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "hope-pathways-backend" });
 });
