@@ -1,0 +1,95 @@
+import { useEffect, useState, useCallback } from 'react';
+import { Session } from '../types';
+import SessionsTable from '../components/SessionsTable';
+import SessionDetailPanel from '../components/SessionDetailPanel';
+import styles from './Sessions.module.css';
+
+const API_URL = '/api/admin/sessions';
+
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'crisis', label: 'Crisis' },
+];
+
+export default function Sessions() {
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string>('all');
+  const [selectedSession, setSelectedSession] = useState<Session | null>(null);
+
+  const handleRowClick = useCallback((session: Session) => setSelectedSession(session), []);
+  const handleClosePanel = useCallback(() => setSelectedSession(null), []);
+
+  useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const res = await fetch(API_URL);
+        if (!res.ok) throw new Error('Failed to fetch sessions');
+        const data: Session[] = await res.json();
+        setSessions(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unknown error');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchSessions();
+  }, []);
+
+  const filtered = sessions.filter((s) => {
+    if (filter === 'all') return true;
+    if (filter === 'crisis') return s.crisis_level === 'crisis';
+    return s.status === filter;
+  });
+
+  if (loading) {
+    return (
+      <div className={styles.loadingWrapper}>
+        <div className={styles.spinner} />
+        <p>Loading sessions...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={styles.errorWrapper}>
+        <span>⚠️</span>
+        <p>{error}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.header}>
+        <div>
+          <h1 className={styles.title}>Sessions</h1>
+          <p className={styles.subtitle}>All support sessions — {sessions.length} total</p>
+        </div>
+      </div>
+
+      <div className={styles.filters}>
+        {FILTERS.map((f) => (
+          <button
+            key={f.value}
+            className={`${styles.filterBtn} ${filter === f.value ? styles.filterActive : ''}`}
+            onClick={() => setFilter(f.value)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <div className={styles.card}>
+        <SessionsTable sessions={filtered} onRowClick={handleRowClick} />
+      </div>
+
+      <SessionDetailPanel session={selectedSession} onClose={handleClosePanel} />
+    </div>
+  );
+}

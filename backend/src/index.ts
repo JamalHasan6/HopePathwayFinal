@@ -9,12 +9,12 @@ const app = express();
 const httpServer = createServer(app);
 
 export const io = new Server(httpServer, {
-  cors: { origin: "http://localhost:5173", methods: ["GET", "POST"] },
+  cors: { origin: ['http://localhost:5173', 'http://localhost:3002'], methods: ['GET', 'POST'] },
 });
 
 const PORT = process.env.PORT || 3001;
 
-app.use(cors({ origin: "http://localhost:5173" }));
+app.use(cors({ origin: ['http://localhost:5173', 'http://localhost:3002'] }));
 app.use(express.json());
 
 app.use("/api/session", sessionRoutes);

@@ -29,4 +29,6 @@ export interface ContactInfo {
   phone?: string;
   address?: string;
   notes?: string;
+  resultType?: ResultType;
+  flags?: string[];
 }

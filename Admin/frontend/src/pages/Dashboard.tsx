@@ -1,0 +1,126 @@
+import { useEffect, useState, useCallback } from 'react';
+import { io } from 'socket.io-client';
+import { Session, DashboardStats } from '../types';
+import StatCard from '../components/StatCard';
+import SessionsTable from '../components/SessionsTable';
+import SessionDetailPanel from '../components/SessionDetailPanel';
+import styles from './Dashboard.module.css';
+
+const API_URL = '/api/admin/sessions';
+
+function computeStats(sessions: Session[]): DashboardStats {
+  const today = new Date().toDateString();
+  return {
+    activeSessions: sessions.filter((s) => s.status === 'in_progress').length,
+    crisisFlagged: sessions.filter((s) => s.crisis_level === 'crisis').length,
+    todayTotal: sessions.filter((s) => new Date(s.created_at).toDateString() === today).length,
+  };
+}
+
+export default function Dashboard() {
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedSession, setSelectedSession] = useState<Session | null>(null);
+
+  const handleRowClick = useCallback((session: Session) => {
+    setSelectedSession(session);
+  }, []);
+
+  const handleClosePanel = useCallback(() => {
+    setSelectedSession(null);
+  }, []);
+
+  useEffect(() => {
+    const fetchSessions = async () => {
+      try {
+        const res = await fetch(API_URL);
+        if (!res.ok) throw new Error('Failed to fetch sessions');
+        const data: Session[] = await res.json();
+        setSessions(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unknown error');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchSessions();
+
+    // Poll every 30s as fallback
+    const interval = setInterval(fetchSessions, 30000);
+
+    // Real-time updates via socket.io — connect directly to backend
+    const socket = io('http://localhost:3001', { transports: ['websocket', 'polling'] });
+    socket.on('connect_error', () => { /* backend may not be running, silently ignore */ });
+
+    // New session started by end user
+    socket.on('session_created', (session: Session) => {
+      setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
+    });
+
+    // Session completed — update existing entry
+    socket.on('new_triage', (session: Session) => {
+      setSessions((prev) => prev.map((s) => s.id === session.id ? session : s));
+    });
+
+    return () => {
+      clearInterval(interval);
+      socket.disconnect();
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <div className={styles.loadingWrapper}>
+        <div className={styles.spinner} />
+        <p>Loading dashboard...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={styles.errorWrapper}>
+        <span className={styles.errorIcon}>⚠️</span>
+        <p>{error}</p>
+      </div>
+    );
+  }
+
+  const stats = computeStats(sessions);
+  const incoming = sessions.filter((s) => s.status === 'in_progress');
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.header}>
+        <div>
+          <h1 className={styles.title}>Dashboard</h1>
+          <p className={styles.subtitle}>Real-time overview of active support sessions</p>
+        </div>
+        <div className={styles.liveIndicator}>
+          <span className={styles.liveDot} />
+          Live
+        </div>
+      </div>
+
+      <div className={styles.statsGrid}>
+        <StatCard title="Active Sessions" count={stats.activeSessions} icon="🟢" variant="active" />
+        <StatCard title="Crisis Flagged" count={stats.crisisFlagged} icon="🚨" variant="crisis" />
+        <StatCard title="Today's Total" count={stats.todayTotal} icon="📊" variant="total" />
+      </div>
+
+      <div className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.sectionTitle}>Incoming Sessions</h2>
+          <span className={styles.sectionBadge}>{incoming.length}</span>
+        </div>
+        <div className={styles.card}>
+          <SessionsTable sessions={incoming} onRowClick={handleRowClick} />
+        </div>
+      </div>
+
+      <SessionDetailPanel session={selectedSession} onClose={handleClosePanel} />
+    </div>
+  );
+}

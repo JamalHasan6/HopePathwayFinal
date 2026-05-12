@@ -15,6 +15,11 @@ router.post("/", (_req: Request, res: Response) => {
     "INSERT INTO triage_sessions (id, created_at) VALUES (?, ?)"
   ).run(id, created_at);
 
+  const row = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
+
+  // Notify admin dashboard of new session in real-time
+  io.emit("session_created", row);
+
   res.status(201).json({ sessionId: id });
 });
 
@@ -39,7 +44,7 @@ router.post("/:id/answer", (req: Request, res: Response) => {
 // POST /api/session/:id/complete — finalise triage, optionally save contact info
 router.post("/:id/complete", (req: Request, res: Response) => {
   const { id } = req.params;
-  const { name, phone, address, notes } = req.body as ContactInfo;
+  const { name, phone, address, notes, resultType, flags } = req.body as ContactInfo;
 
   const session = db.prepare("SELECT id FROM triage_sessions WHERE id = ?").get(id);
   if (!session) {
@@ -51,15 +56,17 @@ router.post("/:id/complete", (req: Request, res: Response) => {
     .prepare("SELECT step, answer FROM session_answers WHERE session_id = ? ORDER BY step")
     .all(id) as CheckInAnswer[];
 
-  const crisis_level = determineResult(answers);
+  // Use the frontend-determined result if provided, otherwise derive from answers
+  const crisis_level: ResultType = resultType ?? determineResult(answers);
   const completed_at = new Date().toISOString();
+  const flagsJson = flags && flags.length > 0 ? JSON.stringify(flags) : null;
 
   db.prepare(`
     UPDATE triage_sessions
     SET crisis_level = ?, status = 'completed', completed_at = ?,
-        name = ?, phone = ?, address = ?, notes = ?
+        name = ?, phone = ?, address = ?, notes = ?, flags = ?
     WHERE id = ?
-  `).run(crisis_level, completed_at, name ?? null, phone ?? null, address ?? null, notes ?? null, id);
+  `).run(crisis_level, completed_at, name ?? null, phone ?? null, address ?? null, notes ?? null, flagsJson, id);
 
   const row = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
 

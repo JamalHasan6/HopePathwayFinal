@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import ChatBubble from "../components/ChatBubble";
 import ProgressBar from "../components/ProgressBar";
 import { CheckInAnswer, ResultType } from "../types";
-
 type Classification = "self_guided" | "hub_referral" | "peer_support" | "crisis";
 
 interface TriagePayload {
@@ -46,6 +45,15 @@ function Chat() {
   const [showOptions, setShowOptions] = useState(true);
   const [finished, setFinished] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const sessionIdRef = useRef<string | null>(null);
+
+  // Create a session in the backend as soon as the chat loads
+  useEffect(() => {
+    fetch("/api/session", { method: "POST" })
+      .then((r) => r.json())
+      .then((data) => { sessionIdRef.current = data.sessionId; })
+      .catch(() => { /* backend unavailable — continue without persistence */ });
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -60,6 +68,15 @@ function Chat() {
     setMessages((prev) => [...prev, { text, role: "user" }]);
     setDraft("");
     setShowOptions(false);
+
+    // Persist answer to backend (fire-and-forget)
+    if (sessionIdRef.current) {
+      fetch(`/api/session/${sessionIdRef.current}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ step: currentStep + 1, answer: text }),
+      }).catch(() => {});
+    }
 
     if (isCrisisText(text)) {
       const triage = buildCrisisTriage(newAnswers);
@@ -106,6 +123,13 @@ function Chat() {
     setAnswers([]);
     setMessages([{ text: OPENING_MESSAGE, role: "assistant" }]);
     setShowOptions(true);
+
+    // Create a fresh session in the backend
+    sessionIdRef.current = null;
+    fetch("/api/session", { method: "POST" })
+      .then((r) => r.json())
+      .then((data) => { sessionIdRef.current = data.sessionId; })
+      .catch(() => {});
   }
 
   function finalizeWithTriage(message: string, triage: TriagePayload, finalAnswers: CheckInAnswer[]) {
@@ -117,14 +141,27 @@ function Chat() {
       setMessages((prev) => [...prev, { text: assistantMessage, role: "assistant" }]);
     }, 300);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       localStorage.setItem("hp_answers", JSON.stringify(finalAnswers));
       localStorage.setItem("hp_triage", JSON.stringify(triage));
       localStorage.setItem("hp_resultType", classificationToResultType(triage.classification));
 
-      // FUTURE: Send triage to backend for staff escalation workflow.
-      // FUTURE: Trigger optional SMS/WhatsApp follow-up with consent.
-      // FUTURE: Create live alert for duty support workers on crisis pathway.
+      // Persist completed session to backend DB
+      if (sessionIdRef.current) {
+        try {
+          await fetch(`/api/session/${sessionIdRef.current}/complete`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              notes: triage.summary,
+              resultType: classificationToResultType(triage.classification),
+              flags: triage.flags,
+            }),
+          });
+        } catch {
+          // Backend unavailable — result page still works via localStorage
+        }
+      }
 
       navigate("/result");
     }, 1600);
