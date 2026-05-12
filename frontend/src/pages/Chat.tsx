@@ -42,7 +42,7 @@ function Chat() {
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
   const [detailStep, setDetailStep] = useState(0);
-  const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string; address?: string; wantsCall?: string }>({});
+  const [contactInfo, setContactInfo] = useState<{ name?: string; email?: string; phone?: string; address?: string; wantsCall?: string }>({});
   const [askAddressInDetails, setAskAddressInDetails] = useState(true);
   const [detailsForCrisis, setDetailsForCrisis] = useState(false);
   const [endingChat, setEndingChat] = useState(false);
@@ -180,7 +180,8 @@ function Chat() {
     setPhase("details");
     setDetailStep(0);
     setContactInfo({});
-    setDetailsForCrisis(crisisTriggered || triage.classification === "crisis");
+    const crisisDetails = crisisTriggered || triage.classification === "crisis";
+    setDetailsForCrisis(crisisDetails);
 
     const shouldAskAddress = needsAddress(finalAnswers, triage);
     setAskAddressInDetails(shouldAskAddress);
@@ -188,7 +189,7 @@ function Chat() {
     const supportLinks =
       "Online support right now: Lifeline 13 11 14 and chat at lifeline.org.au, Beyond Blue at beyondblue.org.au, and SANE Forums at sane.org.";
 
-    const detailPrompt = detailsForCrisis || triage.classification === "crisis"
+    const detailPrompt = crisisDetails
       ? `${supportLinks} You can type 'skip' for any question. What name should we use?`
       : "You can type 'skip' for any question. What name should we use?";
 
@@ -212,21 +213,25 @@ function Chat() {
     if (detailStep === 0) {
       nextInfo = { ...nextInfo, name: normalized };
       setDetailStep(1);
-      nextPrompt = "Thank you. What phone number can we use to contact you?";
+      nextPrompt = "Thank you. Could we also have an email in case we lose contact?";
     } else if (detailStep === 1) {
+      nextInfo = { ...nextInfo, email: normalized };
+      setDetailStep(2);
+      nextPrompt = "Thanks. What phone number can we use to contact you?";
+    } else if (detailStep === 2) {
       nextInfo = { ...nextInfo, phone: normalized };
       if (askAddressInDetails) {
-        setDetailStep(2);
+        setDetailStep(3);
         nextPrompt = "Thanks. What suburb or address are you in today?";
       } else {
-        setDetailStep(3);
+        setDetailStep(4);
         nextPrompt = detailsForCrisis
           ? "Would you like us to connect you on a call now with emergency services (000), Lifeline, or Hope Pathways support?"
           : "Would you like one of our support workers to call you? (yes/no)";
       }
-    } else if (detailStep === 2) {
+    } else if (detailStep === 3) {
       nextInfo = { ...nextInfo, address: normalized };
-      setDetailStep(3);
+      setDetailStep(4);
       nextPrompt = detailsForCrisis
         ? "Would you like us to connect you on a call now with emergency services (000), Lifeline, or Hope Pathways support?"
         : "Would you like one of our support workers to call you? (yes/no)";
@@ -253,7 +258,7 @@ function Chat() {
     message: string,
     triage: TriagePayload,
     finalAnswers: CheckInAnswer[],
-    details?: { name?: string; phone?: string; address?: string; wantsCall?: string }
+    details?: { name?: string; email?: string; phone?: string; address?: string; wantsCall?: string }
   ) {
     const triageBlock = `<TRIAGE>\n${JSON.stringify(triage, null, 2)}\n</TRIAGE>`;
     const assistantMessage = `${message}\n\n${triageBlock}`;
@@ -276,6 +281,7 @@ function Chat() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name: details?.name,
+              email: details?.email,
               phone: details?.phone,
               address: details?.address,
               wantsCall: details?.wantsCall,

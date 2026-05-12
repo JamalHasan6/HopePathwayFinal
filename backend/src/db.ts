@@ -15,6 +15,7 @@ db.exec(`
     created_at    TEXT NOT NULL,
     completed_at  TEXT,
     name          TEXT,
+    email         TEXT,
     phone         TEXT,
     address       TEXT,
     wants_call    TEXT,
@@ -39,6 +40,12 @@ try {
 
 try {
   db.exec("ALTER TABLE triage_sessions ADD COLUMN wants_call TEXT");
+} catch {
+  // Column already exists — safe to ignore
+}
+
+try {
+  db.exec("ALTER TABLE triage_sessions ADD COLUMN email TEXT");
 } catch {
   // Column already exists — safe to ignore
 }

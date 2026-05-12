@@ -39,6 +39,7 @@ export default function SessionsTable({ sessions, onRowClick }: SessionsTablePro
             <th>Status</th>
             <th>Outcome</th>
             <th>Name</th>
+            <th>Email</th>
             <th>Phone</th>
             <th>Address</th>
             <th>Wants Call</th>
@@ -73,6 +74,7 @@ export default function SessionsTable({ sessions, onRowClick }: SessionsTablePro
                 )}
               </td>
               <td className={styles.description}>{session.name ?? '—'}</td>
+              <td className={styles.description}>{session.email ?? '—'}</td>
               <td className={styles.description}>{session.phone ?? '—'}</td>
               <td className={styles.description}>{session.address ?? '—'}</td>
               <td className={styles.description}>{session.wants_call ?? '—'}</td>

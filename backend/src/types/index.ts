@@ -14,6 +14,7 @@ export interface CheckInSession {
   created_at: string;
   completed_at?: string | null;
   name?: string | null;
+  email?: string | null;
   phone?: string | null;
   address?: string | null;
   wants_call?: string | null;
@@ -27,6 +28,7 @@ export interface TriageResult {
 
 export interface ContactInfo {
   name?: string;
+  email?: string;
   phone?: string;
   address?: string;
   wantsCall?: string;
