@@ -5,7 +5,7 @@ const config: sql.config = {
   database: "hpathway1",
   port: 1433,
   user: process.env.DB_USER || "hpathway",
-  password: process.env.DB_PASSWORD,
+  password: process.env.DB_PASSWORD || "asdfghjkl@1",
   options: {
     encrypt: true,
     trustServerCertificate: false,
