@@ -7,6 +7,7 @@ import path from "path";
 import sessionRoutes from "./routes/session";
 import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
+import { initDb } from "./db";
 
 const app = express();
 const httpServer = createServer(app);
@@ -60,8 +61,18 @@ io.on("connection", (socket) => {
   });
 });
 
-httpServer.listen(PORT, () => {
-  console.log(`🌿 Hope Pathways backend running on http://localhost:${PORT}`);
-});
+initDb()
+  .then(() => {
+    httpServer.listen(PORT, () => {
+      console.log(`🌿 Hope Pathways backend running on http://localhost:${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.warn("⚠️  Failed to connect to Azure SQL:", err.message);
+    console.warn("Starting backend without database. Some features will be unavailable.");
+    httpServer.listen(PORT, () => {
+      console.log(`🌿 Hope Pathways backend running on http://localhost:${PORT} (without DB)`);
+    });
+  });
 
 export default app;

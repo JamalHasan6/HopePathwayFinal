@@ -1,31 +1,47 @@
 import { Router, Request, Response } from "express";
-import db from "../db";
+import sql from "mssql";
+import { getPool } from "../db";
 
 const router = Router();
 
 // GET /api/admin/sessions — all completed sessions, newest first
-router.get("/sessions", (_req: Request, res: Response) => {
-  const sessions = db
-    .prepare("SELECT * FROM triage_sessions ORDER BY created_at DESC")
-    .all();
-  res.json(sessions);
+router.get("/sessions", async (_req: Request, res: Response) => {
+  try {
+    const pool = await getPool();
+    const result = await pool.request()
+      .query("SELECT * FROM triage_sessions ORDER BY created_at DESC");
+    res.json(result.recordset);
+  } catch (err) {
+    console.error("[GET /api/admin/sessions]", err);
+    res.status(500).json({ error: "Failed to fetch sessions" });
+  }
 });
 
 // GET /api/admin/sessions/:id — single session with full answer trail
-router.get("/sessions/:id", (req: Request, res: Response) => {
-  const { id } = req.params;
-  const session = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
+router.get("/sessions/:id", async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const pool = await getPool();
 
-  if (!session) {
-    res.status(404).json({ error: "Session not found" });
-    return;
+    const sessionResult = await pool.request()
+      .input("id", sql.NVarChar(36), id)
+      .query("SELECT * FROM triage_sessions WHERE id = @id");
+
+    if (sessionResult.recordset.length === 0) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    const answersResult = await pool.request()
+      .input("session_id", sql.NVarChar(36), id)
+      .query("SELECT step, answer FROM session_answers WHERE session_id = @session_id ORDER BY step");
+
+    res.json({ ...sessionResult.recordset[0], answers: answersResult.recordset });
+  } catch (err) {
+    console.error("[GET /api/admin/sessions/:id]", err);
+    res.status(500).json({ error: "Failed to fetch session" });
   }
-
-  const answers = db
-    .prepare("SELECT step, answer FROM session_answers WHERE session_id = ? ORDER BY step")
-    .all(id);
-
-  res.json({ ...session as object, answers });
 });
 
 export default router;
+
