@@ -9,13 +9,31 @@
       "android",
       "web"
     ],
+    "scheme": "hopepathways",
+    "icon": "./assets/icon.png",
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "favicon": "./assets/icon.png"
     },
     "android": {
       "package": "com.hopepathways.mobile",
-      "versionCode": 1
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F5FAF7"
+      }
     },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "resizeMode": "contain",
+          "backgroundColor": "#F5FAF7"
+        }
+      ]
+    ],
     "extra": {
       "eas": {
         "projectId": "28bd3b7e-23fc-4798-acc4-5abe1db33d3a"

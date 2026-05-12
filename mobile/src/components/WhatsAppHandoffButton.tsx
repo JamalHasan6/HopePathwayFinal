@@ -2,7 +2,7 @@ import React from "react";
 import { View, Text, TouchableOpacity, StyleSheet, Linking } from "react-native";
 import { COLORS } from "../constants";
 
-const WHATSAPP_NUMBER = "61412345678";
+const WHATSAPP_NUMBER = "61493457003";
 
 type WhatsAppHandoffButtonProps = {
   label?: string;
