@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Session, ResultType } from '../types';
 import styles from './SessionDetailPanel.module.css';
+import { apiUrl } from '../config';
 
 interface Props {
   session: Session | null;
@@ -49,7 +50,7 @@ export default function SessionDetailPanel({ session, onClose }: Props) {
     if (!session) { setDetail(null); return; }
     setDetail(null);
     setLoadingDetail(true);
-    fetch(`/api/admin/sessions/${session.id}`)
+    fetch(apiUrl(`/api/admin/sessions/${session.id}`))
       .then((r) => r.json())
       .then((data: Session) => setDetail(data))
       .catch(() => setDetail(session))

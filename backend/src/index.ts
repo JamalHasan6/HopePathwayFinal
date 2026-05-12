@@ -7,16 +7,23 @@ import sessionRoutes from "./routes/session";
 import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
 
+const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:3002"];
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const corsOrigins = allowedOrigins.length > 0 ? allowedOrigins : DEFAULT_ALLOWED_ORIGINS;
+
 const app = express();
 const httpServer = createServer(app);
 
 export const io = new Server(httpServer, {
-  cors: { origin: ['http://localhost:5173', 'http://localhost:3002'], methods: ['GET', 'POST'] },
+  cors: { origin: corsOrigins, methods: ["GET", "POST"] },
 });
 
 const PORT = process.env.PORT || 3001;
 
-app.use(cors({ origin: ['http://localhost:5173', 'http://localhost:3002'] }));
+app.use(cors({ origin: corsOrigins }));
 app.use(express.json());
 
 app.use("/api/session", sessionRoutes);
@@ -35,7 +42,7 @@ io.on("connection", (socket) => {
 });
 
 httpServer.listen(PORT, () => {
-  console.log(`🌿 Hope Pathways backend running on http://localhost:${PORT}`);
+  console.log(`🌿 Hope Pathways backend running on port ${PORT}`);
 });
 
 export default app;
