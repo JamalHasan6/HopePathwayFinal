@@ -9,7 +9,7 @@ import triageRoutes from "./routes/triage";
 
 const isProduction = process.env.NODE_ENV === "production";
 const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:3002"];
-const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
+const validatedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",")
   .map((origin) => origin.trim())
   .filter((origin) => {
@@ -22,11 +22,11 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
     }
   });
 
-if (isProduction && allowedOrigins.length === 0) {
+if (isProduction && validatedOrigins.length === 0) {
   throw new Error("ALLOWED_ORIGINS must be set with HTTPS origins in production");
 }
 
-const corsOrigins = allowedOrigins.length > 0 ? allowedOrigins : DEFAULT_ALLOWED_ORIGINS;
+const corsOrigins = validatedOrigins.length > 0 ? validatedOrigins : DEFAULT_ALLOWED_ORIGINS;
 
 const app = express();
 const httpServer = createServer(app);

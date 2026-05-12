@@ -191,7 +191,7 @@ This is enough for early/demo hosting. Add a managed Azure database later for sc
 
 - `VITE_API_BASE_URL` (same behavior as above)
 - `VITE_SOCKET_URL` (Socket.IO server URL, for example `https://your-backend.azurewebsites.net`)
-  - If explicitly set to an empty value, Socket.IO live updates are disabled and polling continues
+  - If explicitly set to an empty value, Socket.IO live updates are disabled and the dashboard falls back to 30-second interval polling
 
 ### Deployment flow
 
