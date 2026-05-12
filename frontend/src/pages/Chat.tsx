@@ -4,7 +4,6 @@ import ChatBubble from "../components/ChatBubble";
 import ProgressBar from "../components/ProgressBar";
 import { CheckInAnswer, ResultType } from "../types";
 import { apiUrl } from "../config";
-
 type Classification = "self_guided" | "hub_referral" | "peer_support" | "crisis";
 
 interface TriagePayload {
@@ -17,16 +16,18 @@ interface TriagePayload {
   ai_powered?: boolean;
 }
 
-interface NextQuestionPayload {
-  question: string;
-  shouldComplete: boolean;
-}
+const FIXED_QUESTIONS = [
+  "How long have you been feeling this way?",
+  "What has felt heaviest for you over the last few days?",
+  "When these feelings show up, what is usually happening around you?",
+  "Have you spoken to a GP, counsellor, or support service about this before?",
+  "Is there someone you trust that you can lean on right now?",
+];
 
 const OPENING_MESSAGE =
   "Hi, I am really glad you are here. I am a support navigator with Hope Pathways from LMNSPN. How have you been feeling today, or what brought you here?";
 const SESSION_STORAGE_KEY = "hp_session_id";
 
-const MIN_CHECKIN_QUESTIONS = 3;
 const MAX_CHECKIN_QUESTIONS = 6;
 
 interface Message {
@@ -44,7 +45,6 @@ function Chat() {
   const [answers, setAnswers] = useState<CheckInAnswer[]>([]);
   const [draft, setDraft] = useState("");
   const [finished, setFinished] = useState(false);
-  const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
   const [phase, setPhase] = useState<"checkin" | "details">("checkin");
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
@@ -112,18 +112,16 @@ function Chat() {
       return;
     }
 
-    const next = await fetchAINextQuestion(newAnswers, askedQuestions);
-    if (next.shouldComplete || newAnswers.length >= MAX_CHECKIN_QUESTIONS) {
-      const triage = await fetchAITriage(newAnswers, askedQuestions);
-      const closingMessage = buildRecommendationMessage(triage.classification);
-      beginDetailsCollection(closingMessage, triage, newAnswers);
+    if (newAnswers.length >= MAX_CHECKIN_QUESTIONS) {
+      const triage = await fetchAITriage(newAnswers);
+      beginDetailsCollection(buildRecommendationMessage(triage.classification), triage, newAnswers);
       return;
     }
 
+    const nextQuestion = FIXED_QUESTIONS[newAnswers.length - 1] ?? FIXED_QUESTIONS[FIXED_QUESTIONS.length - 1];
     setTimeout(() => {
       setCurrentStep(newAnswers.length);
-      setAskedQuestions((prev) => [...prev, next.question]);
-      setMessages((prev) => [...prev, { text: next.question, role: "assistant" }]);
+      setMessages((prev) => [...prev, { text: nextQuestion, role: "assistant" }]);
     }, 300);
   }
 
@@ -136,7 +134,6 @@ function Chat() {
     setDraft("");
     setFinished(false);
     setAnswers([]);
-    setAskedQuestions([OPENING_MESSAGE]);
     setPhase("checkin");
     setPendingTriage(null);
     setPendingAnswers([]);
@@ -293,47 +290,10 @@ function Chat() {
   );
 }
 
-async function fetchAINextQuestion(
-  answers: CheckInAnswer[],
-  askedQuestions: string[]
-): Promise<NextQuestionPayload> {
+async function fetchAITriage(answers: CheckInAnswer[]): Promise<TriagePayload> {
   try {
     const entries = answers.map((a, idx) => ({
-      question: askedQuestions[idx] ?? `Question ${a.step}`,
-      answer: a.answer,
-    }));
-
-    const res = await fetch(apiUrl("/api/triage/next-question"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        entries,
-        askedQuestions,
-        minQuestions: MIN_CHECKIN_QUESTIONS,
-        maxQuestions: MAX_CHECKIN_QUESTIONS,
-      }),
-    });
-
-    if (!res.ok) throw new Error(`API returned ${res.status}`);
-    const data = (await res.json()) as Partial<NextQuestionPayload>;
-    if (typeof data.question !== "string") throw new Error("Missing next question");
-    return {
-      question: data.question,
-      shouldComplete: !!data.shouldComplete,
-    };
-  } catch {
-    const lastAnswer = answers.length > 0 ? answers[answers.length - 1].answer : "";
-    return {
-      question: buildNextPrompt(lastAnswer),
-      shouldComplete: answers.length >= 4,
-    };
-  }
-}
-
-async function fetchAITriage(answers: CheckInAnswer[], askedQuestions: string[]): Promise<TriagePayload> {
-  try {
-    const entries = answers.map((a, idx) => ({
-      question: askedQuestions[idx] ?? `Check-in question ${a.step}`,
+      question: FIXED_QUESTIONS[idx - 1] ?? `Check-in question ${a.step}`,
       answer: a.answer,
     }));
 
@@ -346,30 +306,8 @@ async function fetchAITriage(answers: CheckInAnswer[], askedQuestions: string[])
     if (!res.ok) throw new Error(`API returned ${res.status}`);
     return (await res.json()) as TriagePayload;
   } catch {
-    // API unavailable — fall back to client-side rule-based triage
     return buildTriage(answers);
   }
-}
-
-function buildNextPrompt(lastUserText: string): string {
-  const reflection = buildReflection(lastUserText);
-  const followUps = [
-    "What has felt hardest for you in the last few days?",
-    "When do these feelings hit you the most during the day?",
-    "What support, if any, has helped even a little so far?",
-    "Is there someone you trust that you can lean on right now?",
-    "What would feeling a bit safer tonight look like for you?",
-  ];
-
-  const index = Math.floor(Math.random() * followUps.length);
-  return `${reflection} ${followUps[index]}`;
-}
-
-function buildReflection(text: string): string {
-  if (text.length < 12) {
-    return "Thanks for sharing that with me.";
-  }
-  return "Thank you for sharing that, it sounds like this has been really hard.";
 }
 
 function isCrisisText(text: string): boolean {

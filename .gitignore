@@ -6,6 +6,8 @@ node_modules/
 # Build outputs
 dist/
 build/
+# Exception: Include backend compiled output and admin assets for Azure deployment
+!backend/dist/
 
 # Environment
 .env

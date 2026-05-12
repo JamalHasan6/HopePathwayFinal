@@ -6,6 +6,8 @@ import {
   generateFollowUpWithAI,
   NextQuestionInput,
   generateNextQuestionWithAI,
+  generateChatReply,
+  ChatTurnInput,
 } from "../services/aiTriage";
 
 const router = Router();
@@ -102,6 +104,40 @@ router.post("/next-question", async (req: Request, res: Response) => {
   } catch (err) {
     console.error("[/api/triage/next-question] Unexpected error:", err);
     res.status(500).json({ error: "Next-question generation unavailable" });
+  }
+});
+
+router.post("/chat", async (req: Request, res: Response) => {
+  const body = req.body as Partial<ChatTurnInput>;
+
+  if (!Array.isArray(body.conversationHistory) || body.conversationHistory.length === 0) {
+    res.status(400).json({ error: "conversationHistory array is required" });
+    return;
+  }
+
+  if (!Array.isArray(body.entries)) {
+    res.status(400).json({ error: "entries array is required" });
+    return;
+  }
+
+  for (const m of body.conversationHistory) {
+    if (!m.role || !m.content) {
+      res.status(400).json({ error: "Each history item must have role and content" });
+      return;
+    }
+  }
+
+  try {
+    const result = await generateChatReply({
+      conversationHistory: body.conversationHistory,
+      entries: body.entries,
+      minQuestions: body.minQuestions,
+      maxQuestions: body.maxQuestions,
+    });
+    res.json(result);
+  } catch (err) {
+    console.error("[/api/triage/chat] Unexpected error:", err);
+    res.status(500).json({ error: "Chat reply unavailable" });
   }
 });
 
