@@ -72,9 +72,8 @@ jobs:
 
       - name: Deploy to Azure Web App via Azure CLI
         run: |
-          RG=$(az webapp show --name hpb --query resourceGroup -o tsv)
           az webapp deploy \
-            --resource-group "$RG" \
+            --resource-group "ngm-hackathon-team-8-rg" \
             --name hpb \
             --src-path backend.zip \
             --type zip
