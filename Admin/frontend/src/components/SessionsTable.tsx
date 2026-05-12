@@ -38,6 +38,9 @@ export default function SessionsTable({ sessions, onRowClick }: SessionsTablePro
             <th>Session #</th>
             <th>Status</th>
             <th>Outcome</th>
+            <th>Name</th>
+            <th>Phone</th>
+            <th>Address</th>
             <th>Notes</th>
             <th>Created At</th>
           </tr>
@@ -68,6 +71,9 @@ export default function SessionsTable({ sessions, onRowClick }: SessionsTablePro
                   <span className={styles.muted}>{session.status === 'in_progress' ? 'Pending' : '—'}</span>
                 )}
               </td>
+              <td className={styles.description}>{session.name ?? '—'}</td>
+              <td className={styles.description}>{session.phone ?? '—'}</td>
+              <td className={styles.description}>{session.address ?? '—'}</td>
               <td className={styles.description}>{session.notes ?? '—'}</td>
               <td className={styles.time}>{formatTime(session.created_at)}</td>
             </tr>

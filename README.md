@@ -12,7 +12,7 @@ A calm, anonymous mental health navigation tool that helps someone who feels ove
 |-------|------------|
 | Frontend | React 18 · TypeScript · Vite · React Router |
 | Backend | Node.js · Express · TypeScript |
-| Data | In-memory (localStorage + server-side Map) |
+| Data | SQLite (`better-sqlite3`) + localStorage |
 
 ---
 
@@ -150,6 +150,71 @@ HopePathways/
 - **Follow-up check-ins** — Scheduled, opt-in follow-ups via preferred channel.
 - **Database** — Persist anonymous sessions (PostgreSQL / MongoDB).
 - **Deployment** — Docker container with CI/CD pipeline.
+
+---
+
+## Azure hosting (recommended minimum)
+
+You can host the current prototype in Azure **without** a managed database initially.
+
+### Required services
+
+1. **Backend API**: Azure App Service (Linux, Node 20) for `/backend`
+2. **User frontend**: Azure Static Web App (or App Service) for `/frontend`
+3. **Admin frontend (optional)**: Azure Static Web App (or App Service) for `/Admin/frontend`
+
+### Why no Azure DB is required initially
+
+The backend currently stores data in a local SQLite file:
+
+- `backend/data/hopepathways.db`
+
+This is enough for early/demo hosting. Add a managed Azure database later for scale, backup, and multi-instance reliability.
+
+### Environment variables
+
+#### Backend (`backend` App Service)
+
+- `ALLOWED_ORIGINS` (comma-separated origins for CORS + Socket.IO), for example:
+  - `https://your-user-app.azurestaticapps.net,https://your-admin-app.azurestaticapps.net`
+  - In production, this must be set and uses HTTPS origins only
+- `OPENAI_API_KEY` or `GITHUB_TOKEN` (optional, enables AI triage)
+- `PORT` is provided by App Service automatically
+
+#### User frontend (`frontend`)
+
+- `VITE_API_BASE_URL` (optional)
+  - Leave empty if `/api` is reverse proxied to backend (frontend will use relative `/api/...` paths)
+  - Set to backend URL if calling backend directly (for example `https://your-backend.azurewebsites.net`)
+
+#### Admin frontend (`Admin/frontend`)
+
+- `VITE_API_BASE_URL` (same behavior as above)
+- `VITE_SOCKET_URL` (Socket.IO server URL, for example `https://your-backend.azurewebsites.net`)
+  - If explicitly set to an empty value, Socket.IO live updates are disabled and the dashboard falls back to 30-second interval polling
+
+### Deployment flow
+
+1. Create Resource Group
+2. Create App Service Plan + backend Web App (Linux Node 20)
+3. Deploy `/backend`
+4. Configure backend app settings (`ALLOWED_ORIGINS`, AI key if needed)
+5. Build/deploy `/frontend`
+6. Build/deploy `/Admin/frontend` (if using admin dashboard)
+7. Configure frontend/admin environment variables for backend routing
+8. Validate:
+   - `GET /api/health`
+   - end-user session flow (`/api/session`, `/answer`, `/complete`)
+   - admin real-time updates (Socket.IO events)
+9. Add custom domain, HTTPS, monitoring (Application Insights), and secret management (Key Vault)
+
+### When to add managed Azure DB
+
+Move from SQLite to Azure Database for PostgreSQL (or similar) when you need:
+
+- multi-instance backend scaling
+- durable backups and recovery
+- stronger production reliability and operations
 
 ---
 

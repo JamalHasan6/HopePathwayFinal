@@ -54,9 +54,77 @@
   margin-bottom: 32px;
 }
 
+.alertStrip {
+  margin-bottom: 24px;
+  border: 1px solid #f5b3b3;
+  border-radius: 12px;
+  background: #fff4f4;
+  overflow: hidden;
+}
+
+.alertHeader {
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #8f2020;
+  background: #ffe3e3;
+  border-bottom: 1px solid #f5b3b3;
+}
+
+.alertItem {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 92px 1fr 64px;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid #f8d6d6;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.alertItem:last-child {
+  border-bottom: 0;
+}
+
+.alertItem:hover {
+  background: #ffecec;
+}
+
+.alertId {
+  font-size: 12px;
+  font-weight: 700;
+  color: #8f2020;
+}
+
+.alertText {
+  font-size: 13px;
+  color: #5f1f1f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alertTime {
+  font-size: 12px;
+  color: #9c5555;
+  justify-self: end;
+}
+
 @media (max-width: 768px) {
   .statsGrid {
     flex-direction: column;
+  }
+
+  .alertItem {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .alertTime {
+    justify-self: start;
   }
 }
 

@@ -4,6 +4,7 @@ import sql from "mssql";
 import { getPool } from "../db";
 import { io } from "../index";
 import { CheckInAnswer, ContactInfo, ResultType, TriageResult } from "../types";
+import { hasCrisisSignal } from "../services/aiTriage";
 
 const router = Router();
 
@@ -53,6 +54,21 @@ router.post("/:id/answer", async (req: Request, res: Response) => {
       .input("step", sql.Int, step)
       .input("answer", sql.NVarChar(sql.MAX), answer)
       .query("INSERT INTO session_answers (session_id, step, answer) VALUES (@session_id, @step, @answer)");
+
+    // Real-time crisis escalation for immediate safety language
+    if (hasCrisisSignal(answer)) {
+      await pool.request()
+        .input("id", sql.NVarChar(36), id)
+        .query(`UPDATE triage_sessions SET crisis_level = 'crisis', notes = COALESCE(notes, 'Immediate crisis language detected during active chat.') WHERE id = @id AND crisis_level != 'crisis'`);
+
+      const updatedResult = await pool.request()
+        .input("id", sql.NVarChar(36), id)
+        .query("SELECT * FROM triage_sessions WHERE id = @id");
+
+      const updated = updatedResult.recordset[0];
+      io.emit("crisis_alert", { session: updated, latestAnswer: answer, step, detectedAt: new Date().toISOString() });
+      io.emit("new_triage", updated);
+    }
 
     res.json({ ok: true, step, answer });
   } catch (err) {

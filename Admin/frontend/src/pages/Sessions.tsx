@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { io } from 'socket.io-client';
 import { Session } from '../types';
 import SessionsTable from '../components/SessionsTable';
 import SessionDetailPanel from '../components/SessionDetailPanel';
@@ -39,6 +40,30 @@ export default function Sessions() {
     };
 
     fetchSessions();
+
+    // Poll every 30s as fallback
+    const interval = setInterval(fetchSessions, 30000);
+
+    // Real-time updates via socket.io
+    const socket = io(API.base, { transports: ['websocket', 'polling'] });
+    socket.on('connect_error', () => { /* backend may not be running */ });
+
+    socket.on('session_created', (session: Session) => {
+      setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
+    });
+
+    socket.on('new_triage', (session: Session) => {
+      setSessions((prev) => prev.map((s) => s.id === session.id ? session : s));
+    });
+
+    socket.on('crisis_alert', (payload: { session: Session }) => {
+      setSessions((prev) => [payload.session, ...prev.filter((s) => s.id !== payload.session.id)]);
+    });
+
+    return () => {
+      clearInterval(interval);
+      socket.disconnect();
+    };
   }, []);
 
   const filtered = sessions.filter((s) => {

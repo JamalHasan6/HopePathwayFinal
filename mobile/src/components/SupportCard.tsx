@@ -1,0 +1,107 @@
+import React from "react";
+import { View, Text, TouchableOpacity, StyleSheet, Linking } from "react-native";
+import { Classification } from "../types";
+import { COLORS } from "../constants";
+
+interface SupportCardProps {
+  classification: Classification;
+}
+
+export default function SupportCard({ classification }: SupportCardProps) {
+  if (classification === "hub_referral") {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.title}>Visit Evolve Hub</Text>
+        <Text style={styles.message}>
+          Based on what you've shared, talking to someone in person may help.
+          Evolve Mental Health & Wellbeing Hub offers free walk-in support in
+          Newcastle CBD.
+        </Text>
+        <View style={styles.details}>
+          <Text style={styles.detailText}>Mon–Fri 9am–8pm</Text>
+          <Text style={styles.detailText}>Sat 10am–4pm</Text>
+          <Text style={styles.detailText}>No appointment needed</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.button}
+          onPress={() => Linking.openURL("https://www.evolvehub.org.au")}
+        >
+          <Text style={styles.buttonText}>Show Hub Details</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>Self-Guided Support</Text>
+      <Text style={styles.message}>
+        Based on what you've shared, self-guided tools and information may be a
+        helpful first step.
+      </Text>
+      <View style={styles.details}>
+        <TouchableOpacity
+          onPress={() => Linking.openURL("https://www.beyondblue.org.au")}
+        >
+          <Text style={styles.resourceLink}>🔗 Beyond Blue</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() =>
+            Linking.openURL("https://www.sane.org/peer-support/sane-forums")
+          }
+        >
+          <Text style={styles.resourceLink}>🔗 SANE Forums</Text>
+        </TouchableOpacity>
+        <Text style={styles.resourceLink}>🧘 Breathing exercise</Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    margin: 12,
+    padding: 20,
+    backgroundColor: COLORS.cardBackground,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#D1FAE5",
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: COLORS.darkTeal,
+    marginBottom: 8,
+  },
+  message: {
+    fontSize: 16,
+    color: COLORS.text,
+    lineHeight: 24,
+    marginBottom: 16,
+  },
+  details: {
+    marginBottom: 16,
+  },
+  detailText: {
+    fontSize: 14,
+    color: COLORS.mutedText,
+    marginBottom: 4,
+  },
+  resourceLink: {
+    fontSize: 15,
+    color: COLORS.primaryGreen,
+    marginBottom: 8,
+    fontWeight: "500",
+  },
+  button: {
+    backgroundColor: COLORS.primaryGreen,
+    padding: 14,
+    borderRadius: 12,
+    alignItems: "center",
+  },
+  buttonText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+});
