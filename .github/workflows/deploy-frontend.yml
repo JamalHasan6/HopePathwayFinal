@@ -1,4 +1,4 @@
-name: Deploy Frontend to Azure Static Web Apps
+name: 🌐 HopePathways — Frontend Deploy
 
 on:
   push:
