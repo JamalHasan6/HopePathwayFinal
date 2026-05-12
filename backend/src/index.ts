@@ -15,8 +15,8 @@ const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3002',
   'https://happy-bush-0b1c48700.7.azurestaticapps.net',
-  process.env.ADMIN_ORIGIN, // Azure Static Web App URL for admin frontend
-].filter(Boolean) as string[];
+  'https://kind-bay-067e62600.7.azurestaticapps.net',
+];
 
 export const io = new Server(httpServer, {
   cors: { origin: allowedOrigins, methods: ['GET', 'POST'] },
