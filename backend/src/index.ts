@@ -8,7 +8,12 @@ import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
 
 const isProduction = process.env.NODE_ENV === "production";
-const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:3002"];
+const DEFAULT_ALLOWED_ORIGINS = [
+  "http://localhost:5173",
+  "http://localhost:5174",
+  "http://localhost:3002",
+  "http://localhost:3003",
+];
 const validatedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",")
   .map((origin) => origin.trim())

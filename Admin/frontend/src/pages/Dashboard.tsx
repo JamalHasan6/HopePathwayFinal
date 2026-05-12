@@ -9,6 +9,13 @@ import { apiUrl, SOCKET_DISABLED, SOCKET_URL } from '../config';
 
 const API_URL = apiUrl('/api/admin/sessions');
 
+interface CrisisAlert {
+  session: Session;
+  latestAnswer: string;
+  step: number;
+  detectedAt: string;
+}
+
 function computeStats(sessions: Session[]): DashboardStats {
   const today = new Date().toDateString();
   return {
@@ -23,6 +30,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
+  const [crisisAlerts, setCrisisAlerts] = useState<CrisisAlert[]>([]);
 
   const handleRowClick = useCallback((session: Session) => {
     setSelectedSession(session);
@@ -71,6 +79,11 @@ export default function Dashboard() {
       setSessions((prev) => prev.map((s) => s.id === session.id ? session : s));
     });
 
+    socket.on('crisis_alert', (payload: CrisisAlert) => {
+      setSessions((prev) => [payload.session, ...prev.filter((s) => s.id !== payload.session.id)]);
+      setCrisisAlerts((prev) => [payload, ...prev].slice(0, 8));
+    });
+
     return () => {
       clearInterval(interval);
       socket.disconnect();
@@ -116,6 +129,24 @@ export default function Dashboard() {
         <StatCard title="Crisis Flagged" count={stats.crisisFlagged} icon="🚨" variant="crisis" />
         <StatCard title="Today's Total" count={stats.todayTotal} icon="📊" variant="total" />
       </div>
+
+      {crisisAlerts.length > 0 && (
+        <div className={styles.alertStrip}>
+          <div className={styles.alertHeader}>🚨 Immediate Crisis Alerts</div>
+          {crisisAlerts.map((alert) => (
+            <button
+              key={`${alert.session.id}-${alert.detectedAt}`}
+              className={styles.alertItem}
+              onClick={() => handleRowClick(alert.session)}
+              type="button"
+            >
+              <span className={styles.alertId}>{alert.session.id.slice(0, 8).toUpperCase()}</span>
+              <span className={styles.alertText}>{alert.latestAnswer}</span>
+              <span className={styles.alertTime}>{new Date(alert.detectedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className={styles.section}>
         <div className={styles.sectionHeader}>
