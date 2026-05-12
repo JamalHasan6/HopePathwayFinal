@@ -1,14 +1,16 @@
 import { useNavigate } from "react-router-dom";
 import ResultCard from "../components/ResultCard";
-import { ResultType } from "../types";
+import { ResultType, TriagePayload } from "../types";
 
 function Result() {
   const navigate = useNavigate();
   const resultType = (localStorage.getItem("hp_resultType") || "hub") as ResultType;
+  const triage = getStoredTriage();
 
   function handleRestart() {
     localStorage.removeItem("hp_answers");
     localStorage.removeItem("hp_resultType");
+    localStorage.removeItem("hp_triage");
     navigate("/chat");
   }
 
@@ -18,6 +20,8 @@ function Result() {
       <header className="site-header">
         <a href="/" className="logo">🌿 Hope Pathways</a>
       </header>
+
+      <TriageInsights triage={triage} />
 
       {/* Result content */}
       {resultType === "crisis" && <CrisisResult onRestart={handleRestart} />}
@@ -30,6 +34,37 @@ function Result() {
         Hope Pathways does not replace professional crisis support, emergency services, therapy, or medical care.
       </footer>
     </div>
+  );
+}
+
+function TriageInsights({ triage }: { triage: TriagePayload | null }) {
+  if (!triage) return null;
+
+  return (
+    <section className="result-cards" aria-label="triage-insights">
+      <ResultCard
+        icon="🧭"
+        title="Recommended next step"
+        description={triage.recommended_resource}
+      />
+      <ResultCard
+        icon="📝"
+        title="Check-in summary"
+        description={triage.summary}
+      />
+      <ResultCard
+        icon="🌐"
+        title="Language detected"
+        description={triage.language_detected}
+      />
+      {triage.flags.length > 0 && (
+        <ResultCard
+          icon="🏷️"
+          title="Support flags"
+          description={triage.flags.join(", ")}
+        />
+      )}
+    </section>
   );
 }
 
@@ -134,6 +169,28 @@ function InfoResult({ onRestart }: { onRestart: () => void }) {
       </div>
     </>
   );
+}
+
+function getStoredTriage(): TriagePayload | null {
+  const raw = localStorage.getItem("hp_triage");
+  if (!raw) return null;
+
+  try {
+    const parsed = JSON.parse(raw) as TriagePayload;
+    if (
+      typeof parsed.classification === "string" &&
+      typeof parsed.crisis === "boolean" &&
+      typeof parsed.summary === "string" &&
+      typeof parsed.recommended_resource === "string" &&
+      typeof parsed.language_detected === "string" &&
+      Array.isArray(parsed.flags)
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export default Result;
