@@ -24,6 +24,8 @@ interface ChatScreenProps {
   loading: boolean;
   setLoading: React.Dispatch<React.SetStateAction<boolean>>;
   onRestart: () => void;
+  onBack?: () => void;
+  onHome?: () => void;
 }
 
 export default function ChatScreen({
@@ -34,6 +36,8 @@ export default function ChatScreen({
   loading,
   setLoading,
   onRestart,
+  onBack,
+  onHome,
 }: ChatScreenProps) {
   const [input, setInput] = useState("");
   const [currentStep, setCurrentStep] = useState(0);
@@ -250,8 +254,26 @@ export default function ChatScreen({
     >
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerLogo}>🌿 Hope Pathways</Text>
-        <Text style={styles.headerSubtitle}>Support navigator</Text>
+        <View style={styles.headerRow}>
+          {onBack ? (
+            <TouchableOpacity onPress={onBack} style={styles.headerNavButton}>
+              <Text style={styles.headerNavText}>← Back</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.headerNavPlaceholder} />
+          )}
+          <View style={styles.headerCenter}>
+            <Text style={styles.headerLogo}>🌿 Hope Pathways</Text>
+            <Text style={styles.headerSubtitle}>Support navigator</Text>
+          </View>
+          {onHome ? (
+            <TouchableOpacity onPress={onHome} style={styles.headerNavButton}>
+              <Text style={styles.headerNavText}>Home</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.headerNavPlaceholder} />
+          )}
+        </View>
       </View>
 
       {/* Progress dots */}
@@ -537,8 +559,28 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     paddingTop: Platform.OS === "web" ? 20 : 48,
     paddingBottom: 16,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
+  },
+  headerRow: {
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
+  },
+  headerCenter: {
+    alignItems: "center",
+    flex: 1,
+  },
+  headerNavButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  headerNavText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  headerNavPlaceholder: {
+    width: 50,
   },
   headerLogo: {
     fontSize: 18,

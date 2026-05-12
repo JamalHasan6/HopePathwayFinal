@@ -4,9 +4,10 @@ import { COLORS } from "../constants";
 
 interface WelcomeScreenProps {
   onStart: () => void;
+  onHelpSomeone?: () => void;
 }
 
-export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
+export default function WelcomeScreen({ onStart, onHelpSomeone }: WelcomeScreenProps) {
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -17,8 +18,17 @@ export default function WelcomeScreen({ onStart }: WelcomeScreenProps) {
           A safe place to start a conversation.
         </Text>
         <TouchableOpacity style={styles.button} onPress={onStart}>
-          <Text style={styles.buttonText}>Start Chat</Text>
+          <Text style={styles.buttonText}>I Need Support</Text>
         </TouchableOpacity>
+        {onHelpSomeone && (
+          <TouchableOpacity style={styles.helpButton} onPress={onHelpSomeone}>
+            <Text style={styles.helpEmoji}>🤝</Text>
+            <Text style={styles.helpButtonText}>Help Someone</Text>
+            <Text style={styles.helpSubtext}>
+              Support a friend, family member, or someone you're worried about
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
       <Text style={styles.footer}>
         Hope Pathways is not an emergency service. If you are in immediate
@@ -76,6 +86,32 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 16,
     fontWeight: "600",
+  },
+  helpButton: {
+    marginTop: 24,
+    borderWidth: 2,
+    borderColor: COLORS.secondary,
+    borderRadius: 16,
+    paddingHorizontal: 24,
+    paddingVertical: 16,
+    alignItems: "center",
+    maxWidth: 300,
+  },
+  helpEmoji: {
+    fontSize: 28,
+    marginBottom: 6,
+  },
+  helpButtonText: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: COLORS.secondary,
+    marginBottom: 4,
+  },
+  helpSubtext: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    textAlign: "center",
+    lineHeight: 18,
   },
   footer: {
     position: "absolute",
