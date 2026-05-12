@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import { createServer } from "http";
 import { Server } from "socket.io";
+import path from "path";
 import sessionRoutes from "./routes/session";
 import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
@@ -13,7 +14,7 @@ const httpServer = createServer(app);
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3002',
-  'https://happy-bush-0b1c48700.azurestaticapps.net',
+  'https://happy-bush-0b1c48700.7.azurestaticapps.net'
 ];
 
 export const io = new Server(httpServer, {
@@ -29,10 +30,20 @@ app.use("/api/session", sessionRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/triage", triageRoutes);
 
+// Serve admin dashboard static files
+const adminDistPath = path.join(__dirname, '../admin');
+app.use('/admin', express.static(adminDistPath));
+
+// Admin SPA fallback
+app.get('/admin*', (_req, res) => {
+  res.sendFile(path.join(adminDistPath, 'index.html'));
+});
+
 app.get("/", (_req, res) => {
   res.json({
     message: "Hope Pathways backend is running",
     health: "/api/health",
+    admin: "/admin",
   });
 });
 
