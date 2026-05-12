@@ -17,6 +17,7 @@ db.exec(`
     name          TEXT,
     phone         TEXT,
     address       TEXT,
+    wants_call    TEXT,
     notes         TEXT,
     flags         TEXT
   );
@@ -32,6 +33,12 @@ db.exec(`
 // Migrate existing DB: add flags column if it doesn't exist yet
 try {
   db.exec("ALTER TABLE triage_sessions ADD COLUMN flags TEXT");
+} catch {
+  // Column already exists — safe to ignore
+}
+
+try {
+  db.exec("ALTER TABLE triage_sessions ADD COLUMN wants_call TEXT");
 } catch {
   // Column already exists — safe to ignore
 }

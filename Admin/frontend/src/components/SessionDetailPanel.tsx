@@ -178,6 +178,10 @@ export default function SessionDetailPanel({ session, onClose }: Props) {
                   <span className={styles.fieldLabel}>Address</span>
                   <span className={styles.fieldValue}>{displayed?.address ?? '—'}</span>
                 </div>
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>Wants Call</span>
+                  <span className={styles.fieldValue}>{displayed?.wants_call ?? '—'}</span>
+                </div>
               </div>
 
               {/* Full ID */}

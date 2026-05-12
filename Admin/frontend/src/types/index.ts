@@ -15,6 +15,7 @@ export interface Session {
   name: string | null;
   phone: string | null;
   address: string | null;
+  wants_call?: string | null;
   notes: string | null;
   flags: string | null;        // JSON-encoded string[] stored in DB
   answers?: CheckInAnswer[];

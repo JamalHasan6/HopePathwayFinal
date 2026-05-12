@@ -26,8 +26,6 @@ export interface FollowUpInput {
 export interface NextQuestionInput {
   entries: CheckInEntry[];
   askedQuestions: string[];
-  minQuestions?: number;
-  maxQuestions?: number;
 }
 
 export interface NextQuestionResult {
@@ -71,10 +69,7 @@ function fallbackNextQuestion(input: NextQuestionInput): NextQuestionResult {
 
   const asked = new Set(input.askedQuestions.map((q) => q.toLowerCase().trim()));
   const candidates = questionBank.filter((q) => !asked.has(q.toLowerCase()));
-  const max = input.maxQuestions ?? 6;
-  const min = input.minQuestions ?? 3;
-
-  if (input.entries.length >= max || (candidates.length === 0 && input.entries.length >= min)) {
+  if (candidates.length === 0 && input.entries.length >= 2) {
     return { question: "", shouldComplete: true };
   }
 
@@ -276,20 +271,9 @@ Next question to ask exactly: ${input.nextQuestion}`;
 }
 
 export async function generateNextQuestionWithAI(input: NextQuestionInput): Promise<NextQuestionResult> {
-  const max = input.maxQuestions ?? 6;
-  const min = input.minQuestions ?? 3;
-
-  if (input.entries.length >= max) {
-    return { question: "", shouldComplete: true };
-  }
-
   const transcript = input.entries
     .map((entry, index) => `Q${index + 1}: ${entry.question}\nA${index + 1}: ${entry.answer}`)
     .join("\n\n");
-
-  if (hasCrisisSignal(transcript)) {
-    return { question: "", shouldComplete: true };
-  }
 
   const client = getAIClient();
   if (!client) {
@@ -303,10 +287,10 @@ Create the NEXT single question for a mental health check-in.
 - Keep question <= 22 words.
 - Do not repeat previously asked questions.
 - Avoid clinical jargon and diagnosis.
-- If enough information has been gathered and at least ${min} questions were answered, return shouldComplete=true.
+- If enough information has been gathered, return shouldComplete=true.
 - Always return JSON with shape: {"question": string, "shouldComplete": boolean}`;
 
-  const userPrompt = `Asked questions:\n${input.askedQuestions.join("\n- ")}\n\nConversation so far:\n${transcript}\n\nMin questions: ${min}\nMax questions: ${max}`;
+  const userPrompt = `Asked questions:\n${input.askedQuestions.join("\n- ")}\n\nConversation so far:\n${transcript}`;
 
   try {
     const response = await client.chat.completions.create({

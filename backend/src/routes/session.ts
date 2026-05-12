@@ -63,10 +63,40 @@ router.post("/:id/answer", (req: Request, res: Response) => {
   res.json({ ok: true, step, answer });
 });
 
+// POST /api/session/:id/details — save contact details while chat continues
+router.post("/:id/details", (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { name, phone, address, wantsCall, notes, flags } = req.body as ContactInfo;
+
+  const session = db.prepare("SELECT id FROM triage_sessions WHERE id = ?").get(id);
+  if (!session) {
+    res.status(404).json({ error: "Session not found" });
+    return;
+  }
+
+  const flagsJson = flags && flags.length > 0 ? JSON.stringify(flags) : null;
+
+  db.prepare(`
+    UPDATE triage_sessions
+    SET name = COALESCE(?, name),
+        phone = COALESCE(?, phone),
+        address = COALESCE(?, address),
+        wants_call = COALESCE(?, wants_call),
+        notes = COALESCE(?, notes),
+        flags = COALESCE(?, flags)
+    WHERE id = ?
+  `).run(name ?? null, phone ?? null, address ?? null, wantsCall ?? null, notes ?? null, flagsJson, id);
+
+  const row = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
+  io.emit("new_triage", row);
+
+  res.json({ ok: true });
+});
+
 // POST /api/session/:id/complete — finalise triage, optionally save contact info
 router.post("/:id/complete", (req: Request, res: Response) => {
   const { id } = req.params;
-  const { name, phone, address, notes, resultType, flags } = req.body as ContactInfo;
+  const { name, phone, address, wantsCall, notes, resultType, flags } = req.body as ContactInfo;
 
   const session = db.prepare("SELECT id FROM triage_sessions WHERE id = ?").get(id);
   if (!session) {
@@ -86,9 +116,19 @@ router.post("/:id/complete", (req: Request, res: Response) => {
   db.prepare(`
     UPDATE triage_sessions
     SET crisis_level = ?, status = 'completed', completed_at = ?,
-        name = ?, phone = ?, address = ?, notes = ?, flags = ?
+        name = ?, phone = ?, address = ?, wants_call = ?, notes = ?, flags = ?
     WHERE id = ?
-  `).run(crisis_level, completed_at, name ?? null, phone ?? null, address ?? null, notes ?? null, flagsJson, id);
+  `).run(
+    crisis_level,
+    completed_at,
+    name ?? null,
+    phone ?? null,
+    address ?? null,
+    wantsCall ?? null,
+    notes ?? null,
+    flagsJson,
+    id
+  );
 
   const row = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
 

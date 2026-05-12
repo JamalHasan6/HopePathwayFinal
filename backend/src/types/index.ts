@@ -16,6 +16,7 @@ export interface CheckInSession {
   name?: string | null;
   phone?: string | null;
   address?: string | null;
+  wants_call?: string | null;
   notes?: string | null;
 }
 
@@ -28,6 +29,7 @@ export interface ContactInfo {
   name?: string;
   phone?: string;
   address?: string;
+  wantsCall?: string;
   notes?: string;
   resultType?: ResultType;
   flags?: string[];

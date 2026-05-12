@@ -95,8 +95,6 @@ router.post("/next-question", async (req: Request, res: Response) => {
     const result = await generateNextQuestionWithAI({
       entries,
       askedQuestions,
-      minQuestions: body.minQuestions,
-      maxQuestions: body.maxQuestions,
     });
     res.json(result);
   } catch (err) {
