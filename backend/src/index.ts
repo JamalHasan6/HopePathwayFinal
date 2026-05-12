@@ -10,13 +10,19 @@ import triageRoutes from "./routes/triage";
 const app = express();
 const httpServer = createServer(app);
 
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://localhost:3002',
+  'https://happy-bush-0b1c48700.azurestaticapps.net',
+];
+
 export const io = new Server(httpServer, {
-  cors: { origin: ['http://localhost:5173', 'http://localhost:3002'], methods: ['GET', 'POST'] },
+  cors: { origin: allowedOrigins, methods: ['GET', 'POST'] },
 });
 
 const PORT = process.env.PORT || 3001;
 
-app.use(cors({ origin: ['http://localhost:5173', 'http://localhost:3002'] }));
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
 app.use("/api/session", sessionRoutes);

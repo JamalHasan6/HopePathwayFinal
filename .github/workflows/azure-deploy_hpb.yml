@@ -72,6 +72,10 @@ jobs:
 
       - name: Deploy to Azure Web App via Azure CLI
         run: |
+          az webapp config set \
+            --resource-group "ngm-hackathon-team-8-rg" \
+            --name hpb \
+            --startup-file "node dist/index.js"
           az webapp deploy \
             --resource-group "ngm-hackathon-team-8-rg" \
             --name hpb \
