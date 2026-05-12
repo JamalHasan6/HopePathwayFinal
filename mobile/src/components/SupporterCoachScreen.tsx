@@ -224,7 +224,7 @@ export default function SupporterCoachScreen({ onBack, onHome }: SupporterCoachS
       return;
     }
     if (option === "Open WhatsApp") {
-      const url = `https://wa.me/61412345678?text=${encodeURIComponent("Hi Hope Pathways, I would like to speak with someone about support.")}`;
+      const url = `https://wa.me/61493457003?text=${encodeURIComponent("Hi Hope Pathways, I would like to speak with someone about support.")}`;
       Linking.openURL(url);
       return;
     }

@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Linking } from "r
 import { COLORS } from "../constants";
 import AppHeader from "./AppHeader";
 
-const WHATSAPP_NUMBER = "61412345678";
+const WHATSAPP_NUMBER = "61493457003";
 
 interface SupporterHomeScreenProps {
   onBack: () => void;
