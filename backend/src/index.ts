@@ -31,12 +31,14 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/triage", triageRoutes);
 
 // Serve admin dashboard static files
-const adminDistPath = path.join(__dirname, '../admin');
+const adminDistPath = path.join(__dirname, 'admin');
 app.use('/admin', express.static(adminDistPath));
 
 // Admin SPA fallback
 app.get('/admin*', (_req, res) => {
-  res.sendFile(path.join(adminDistPath, 'index.html'));
+  res.sendFile(path.join(adminDistPath, 'index.html'), (err) => {
+    if (err) res.status(404).json({ error: 'Admin dashboard not found' });
+  });
 });
 
 app.get("/", (_req, res) => {
