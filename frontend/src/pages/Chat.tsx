@@ -4,6 +4,7 @@ import ChatBubble from "../components/ChatBubble";
 import ProgressBar from "../components/ProgressBar";
 import { CheckInAnswer, ResultType } from "../types";
 import { apiUrl } from "../config";
+
 type Classification = "self_guided" | "hub_referral" | "peer_support" | "crisis";
 
 interface TriagePayload {
@@ -16,19 +17,17 @@ interface TriagePayload {
   ai_powered?: boolean;
 }
 
-type QuestionId = "opening" | "hardest" | "support" | "previous_support";
+interface NextQuestionPayload {
+  question: string;
+  shouldComplete: boolean;
+}
 
 const OPENING_MESSAGE =
   "Hi, I am really glad you are here. I am a support navigator with Hope Pathways from LMNSPN. How have you been feeling today, or what brought you here?";
+const SESSION_STORAGE_KEY = "hp_session_id";
 
-const QUESTION_FLOW: QuestionId[] = ["opening", "hardest", "support", "previous_support"];
-
-const QUICK_REPLIES: Record<QuestionId, string[]> = {
-  opening: ["I feel overwhelmed", "I am not coping well", "I need support", "I want information"],
-  hardest: ["A few days", "A few weeks", "A few months", "I am not sure"],
-  support: ["Yes, someone is with me", "I have one person", "Not really", "I am alone"],
-  previous_support: ["First time", "GP or counsellor before", "Emergency before", "Peer support before"],
-};
+const MIN_CHECKIN_QUESTIONS = 3;
+const MAX_CHECKIN_QUESTIONS = 6;
 
 interface Message {
   text: string;
@@ -38,46 +37,67 @@ interface Message {
 function Chat() {
   const navigate = useNavigate();
   const [currentStep, setCurrentStep] = useState(0);
-  const [totalSteps, setTotalSteps] = useState(4);
+  const [totalSteps] = useState(MAX_CHECKIN_QUESTIONS);
   const [messages, setMessages] = useState<Message[]>([
     { text: OPENING_MESSAGE, role: "assistant" },
   ]);
   const [answers, setAnswers] = useState<CheckInAnswer[]>([]);
   const [draft, setDraft] = useState("");
-  const [showOptions, setShowOptions] = useState(true);
   const [finished, setFinished] = useState(false);
+  const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
+  const [phase, setPhase] = useState<"checkin" | "details">("checkin");
+  const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
+  const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
+  const [detailStep, setDetailStep] = useState(0);
+  const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string; address?: string }>({});
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
 
-  // Create a session in the backend as soon as the chat loads
+  // Restore existing chat session id if present so one chat maps to one backend session.
   useEffect(() => {
-    // Guard: only create if we don't already have a session
-    if (sessionIdRef.current) return;
-    const controller = new AbortController();
-    fetch(apiUrl("/api/session"), { method: "POST", signal: controller.signal })
-      .then((r) => r.json())
-      .then((data) => { sessionIdRef.current = data.sessionId; })
-      .catch(() => { /* backend unavailable — continue without persistence */ });
-    return () => controller.abort();
+    const storedSessionId = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (storedSessionId) {
+      sessionIdRef.current = storedSessionId;
+    }
   }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  async function ensureSessionId(): Promise<string | null> {
+    if (sessionIdRef.current) return sessionIdRef.current;
+
+    try {
+      const response = await fetch(apiUrl("/api/session"), { method: "POST" });
+      const data = (await response.json()) as { sessionId?: string };
+      if (!data.sessionId) return null;
+      sessionIdRef.current = data.sessionId;
+      localStorage.setItem(SESSION_STORAGE_KEY, data.sessionId);
+      return data.sessionId;
+    } catch {
+      return null;
+    }
+  }
+
   async function handleSubmit(rawText: string) {
     const text = rawText.trim();
     if (!text || finished) return;
+
+    if (phase === "details") {
+      handleDetailSubmit(text);
+      return;
+    }
 
     const newAnswers = [...answers, { step: currentStep + 1, answer: text }];
     setAnswers(newAnswers);
     setMessages((prev) => [...prev, { text, role: "user" }]);
     setDraft("");
-    setShowOptions(false);
 
     // Persist answer to backend (fire-and-forget)
-    if (sessionIdRef.current) {
-      fetch(apiUrl(`/api/session/${sessionIdRef.current}/answer`), {
+    const sessionId = await ensureSessionId();
+    if (sessionId) {
+      fetch(apiUrl(`/api/session/${sessionId}/answer`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ step: currentStep + 1, answer: text }),
@@ -88,57 +108,103 @@ function Chat() {
       const triage = buildCrisisTriage(newAnswers);
       const crisisMessage =
         "Thank you for telling me that. What you are feeling matters, and I want to make sure you get the right support right now. If you are in immediate danger, call 000 now. You can also call Lifeline on 13 11 14.";
-      finalizeWithTriage(crisisMessage, triage, newAnswers);
+      beginDetailsCollection(crisisMessage, triage, newAnswers);
       return;
     }
 
-    const userSeemsDistressed = currentStep <= 1 && isDistressedText(text);
-    const isOnSupportQuestion = QUESTION_FLOW[currentStep] === "support";
-    const nextStep = currentStep + 1;
-
-    if (isOnSupportQuestion && userSeemsDistressed) {
-      setTotalSteps(3);
-    }
-
-    const shouldSkipSupportQuestion = userSeemsDistressed && nextStep === 2;
-    const effectiveNextStep = shouldSkipSupportQuestion ? 3 : nextStep;
-
-    if (effectiveNextStep < QUESTION_FLOW.length) {
-      const nextPrompt = buildNextPrompt(QUESTION_FLOW[effectiveNextStep], text);
-      setTimeout(() => {
-        setCurrentStep(effectiveNextStep);
-        setMessages((prev) => [...prev, { text: nextPrompt, role: "assistant" }]);
-        setShowOptions(true);
-      }, 350);
+    const next = await fetchAINextQuestion(newAnswers, askedQuestions);
+    if (next.shouldComplete || newAnswers.length >= MAX_CHECKIN_QUESTIONS) {
+      const triage = await fetchAITriage(newAnswers, askedQuestions);
+      const closingMessage = buildRecommendationMessage(triage.classification);
+      beginDetailsCollection(closingMessage, triage, newAnswers);
       return;
     }
 
-    const triage = await fetchAITriage(newAnswers);
-    const closingMessage = buildRecommendationMessage(triage.classification);
-    finalizeWithTriage(closingMessage, triage, newAnswers);
+    setTimeout(() => {
+      setCurrentStep(newAnswers.length);
+      setAskedQuestions((prev) => [...prev, next.question]);
+      setMessages((prev) => [...prev, { text: next.question, role: "assistant" }]);
+    }, 300);
   }
 
   function handleRestart() {
     localStorage.removeItem("hp_answers");
     localStorage.removeItem("hp_resultType");
     localStorage.removeItem("hp_triage");
+    localStorage.removeItem(SESSION_STORAGE_KEY);
     setCurrentStep(0);
-    setTotalSteps(4);
     setDraft("");
     setFinished(false);
     setAnswers([]);
+    setAskedQuestions([OPENING_MESSAGE]);
+    setPhase("checkin");
+    setPendingTriage(null);
+    setPendingAnswers([]);
+    setDetailStep(0);
+    setContactInfo({});
     setMessages([{ text: OPENING_MESSAGE, role: "assistant" }]);
-    setShowOptions(true);
 
-    // Create a fresh session in the backend
     sessionIdRef.current = null;
-    fetch(apiUrl("/api/session"), { method: "POST" })
-      .then((r) => r.json())
-      .then((data) => { sessionIdRef.current = data.sessionId; })
-      .catch(() => {});
   }
 
-  function finalizeWithTriage(message: string, triage: TriagePayload, finalAnswers: CheckInAnswer[]) {
+  function beginDetailsCollection(message: string, triage: TriagePayload, finalAnswers: CheckInAnswer[]) {
+    setPendingTriage(triage);
+    setPendingAnswers(finalAnswers);
+    setPhase("details");
+    setDetailStep(0);
+    setContactInfo({});
+
+    const detailPrompt =
+      "Before we finish, I can pass your details to support staff so they can follow up if needed. You can type 'skip' for any question. What name should we use?";
+
+    setTimeout(() => {
+      setMessages((prev) => [...prev, { text: `${message}\n\n${detailPrompt}`, role: "assistant" }]);
+    }, 250);
+  }
+
+  function normalizeOptionalValue(value: string): string | undefined {
+    const v = value.trim();
+    if (!v) return undefined;
+    if (["skip", "prefer not", "n/a", "na", "none"].includes(v.toLowerCase())) return undefined;
+    return v;
+  }
+
+  function handleDetailSubmit(input: string) {
+    const normalized = normalizeOptionalValue(input);
+    let nextInfo = { ...contactInfo };
+    let nextPrompt = "";
+
+    if (detailStep === 0) {
+      nextInfo = { ...nextInfo, name: normalized };
+      setDetailStep(1);
+      nextPrompt = "Thank you. What phone number can we use to contact you?";
+    } else if (detailStep === 1) {
+      nextInfo = { ...nextInfo, phone: normalized };
+      setDetailStep(2);
+      nextPrompt = "Thanks. What suburb or address are you in today?";
+    } else {
+      nextInfo = { ...nextInfo, address: normalized };
+      if (!pendingTriage) return;
+      setContactInfo(nextInfo);
+      finalizeWithTriage(
+        "Thank you. I have saved your details and your support pathway now.",
+        pendingTriage,
+        pendingAnswers,
+        nextInfo
+      );
+      return;
+    }
+
+    setContactInfo(nextInfo);
+    setMessages((prev) => [...prev, { text: nextPrompt, role: "assistant" }]);
+  }
+
+  function finalizeWithTriage(
+    message: string,
+    triage: TriagePayload,
+    finalAnswers: CheckInAnswer[],
+    details?: { name?: string; phone?: string; address?: string }
+  ) {
     const triageBlock = `<TRIAGE>\n${JSON.stringify(triage, null, 2)}\n</TRIAGE>`;
     const assistantMessage = `${message}\n\n${triageBlock}`;
     setFinished(true);
@@ -153,12 +219,16 @@ function Chat() {
       localStorage.setItem("hp_resultType", classificationToResultType(triage.classification));
 
       // Persist completed session to backend DB
-      if (sessionIdRef.current) {
+      const sessionId = await ensureSessionId();
+      if (sessionId) {
         try {
-          await fetch(apiUrl(`/api/session/${sessionIdRef.current}/complete`), {
+          await fetch(apiUrl(`/api/session/${sessionId}/complete`), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
+              name: details?.name,
+              phone: details?.phone,
+              address: details?.address,
               notes: triage.summary,
               resultType: classificationToResultType(triage.classification),
               flags: triage.flags,
@@ -168,6 +238,9 @@ function Chat() {
           // Backend unavailable — result page still works via localStorage
         }
       }
+
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      sessionIdRef.current = null;
 
       navigate("/result");
     }, 1600);
@@ -191,21 +264,6 @@ function Chat() {
         ))}
         <div ref={messagesEndRef} />
       </div>
-
-      {/* Options */}
-      {showOptions && !finished && (
-        <div className="chat-options">
-          {QUICK_REPLIES[QUESTION_FLOW[currentStep]]?.map((option) => (
-            <button
-              key={option}
-              className="option-btn"
-              onClick={() => handleSubmit(option)}
-            >
-              {option}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Text input */}
       <div className="chat-footer">
@@ -235,17 +293,47 @@ function Chat() {
   );
 }
 
-const QUESTION_LABELS: Record<QuestionId, string> = {
-  opening: "How have you been feeling today, or what brought you here?",
-  hardest: "How long has this been feeling this heavy, and what has been the hardest part lately?",
-  support: "Do you have anyone around you right now who feels safe to lean on?",
-  previous_support: "Have you used any mental health support before, and what was that like for you?",
-};
-
-async function fetchAITriage(answers: CheckInAnswer[]): Promise<TriagePayload> {
+async function fetchAINextQuestion(
+  answers: CheckInAnswer[],
+  askedQuestions: string[]
+): Promise<NextQuestionPayload> {
   try {
-    const entries = answers.map((a) => ({
-      question: QUESTION_LABELS[QUESTION_FLOW[a.step - 1]] ?? `Question ${a.step}`,
+    const entries = answers.map((a, idx) => ({
+      question: askedQuestions[idx] ?? `Question ${a.step}`,
+      answer: a.answer,
+    }));
+
+    const res = await fetch(apiUrl("/api/triage/next-question"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entries,
+        askedQuestions,
+        minQuestions: MIN_CHECKIN_QUESTIONS,
+        maxQuestions: MAX_CHECKIN_QUESTIONS,
+      }),
+    });
+
+    if (!res.ok) throw new Error(`API returned ${res.status}`);
+    const data = (await res.json()) as Partial<NextQuestionPayload>;
+    if (typeof data.question !== "string") throw new Error("Missing next question");
+    return {
+      question: data.question,
+      shouldComplete: !!data.shouldComplete,
+    };
+  } catch {
+    const lastAnswer = answers.length > 0 ? answers[answers.length - 1].answer : "";
+    return {
+      question: buildNextPrompt(lastAnswer),
+      shouldComplete: answers.length >= 4,
+    };
+  }
+}
+
+async function fetchAITriage(answers: CheckInAnswer[], askedQuestions: string[]): Promise<TriagePayload> {
+  try {
+    const entries = answers.map((a, idx) => ({
+      question: askedQuestions[idx] ?? `Check-in question ${a.step}`,
       answer: a.answer,
     }));
 
@@ -263,15 +351,18 @@ async function fetchAITriage(answers: CheckInAnswer[]): Promise<TriagePayload> {
   }
 }
 
-function buildNextPrompt(question: QuestionId, lastUserText: string): string {
+function buildNextPrompt(lastUserText: string): string {
   const reflection = buildReflection(lastUserText);
-  if (question === "hardest") {
-    return `${reflection} How long has this been feeling this heavy, and what has been the hardest part lately?`;
-  }
-  if (question === "support") {
-    return `${reflection} Do you have anyone around you right now who feels safe to lean on?`;
-  }
-  return `${reflection} Have you used any mental health support before, and what was that like for you?`;
+  const followUps = [
+    "What has felt hardest for you in the last few days?",
+    "When do these feelings hit you the most during the day?",
+    "What support, if any, has helped even a little so far?",
+    "Is there someone you trust that you can lean on right now?",
+    "What would feeling a bit safer tonight look like for you?",
+  ];
+
+  const index = Math.floor(Math.random() * followUps.length);
+  return `${reflection} ${followUps[index]}`;
 }
 
 function buildReflection(text: string): string {
@@ -299,12 +390,6 @@ function isCrisisText(text: string): boolean {
     "i don't want to be here",
     "i dont want to be here",
   ];
-  return signals.some((signal) => lower.includes(signal));
-}
-
-function isDistressedText(text: string): boolean {
-  const lower = text.toLowerCase();
-  const signals = ["overwhelmed", "not coping", "panic", "hopeless", "breaking down", "exhausted"];
   return signals.some((signal) => lower.includes(signal));
 }
 

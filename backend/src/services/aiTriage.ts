@@ -17,6 +17,24 @@ export interface CheckInEntry {
   answer: string;
 }
 
+export interface FollowUpInput {
+  currentQuestion: string;
+  userAnswer: string;
+  nextQuestion: string;
+}
+
+export interface NextQuestionInput {
+  entries: CheckInEntry[];
+  askedQuestions: string[];
+  minQuestions?: number;
+  maxQuestions?: number;
+}
+
+export interface NextQuestionResult {
+  question: string;
+  shouldComplete: boolean;
+}
+
 // ─── Rule-based fallback ──────────────────────────────────────────────────────
 
 const CRISIS_SIGNALS = [
@@ -26,9 +44,55 @@ const CRISIS_SIGNALS = [
   "want to die", "no point living", "not worth living",
 ];
 
-function hasCrisisSignal(text: string): boolean {
+export function hasCrisisSignal(text: string): boolean {
   const lower = text.toLowerCase();
   return CRISIS_SIGNALS.some((s) => lower.includes(s));
+}
+
+function fallbackFollowUpQuestion(input: FollowUpInput): string {
+  const answer = input.userAnswer.trim();
+  const gentleLead = answer.length < 18
+    ? "Thanks for sharing that."
+    : "Thank you for sharing that with me, it sounds like this has been really hard.";
+
+  return `${gentleLead} ${input.nextQuestion}`;
+}
+
+function fallbackNextQuestion(input: NextQuestionInput): NextQuestionResult {
+  const questionBank = [
+    "What has felt heaviest for you today?",
+    "When these feelings show up, what is usually happening around you?",
+    "What has helped even a little when this gets hard?",
+    "Do you have someone you trust that you could reach out to right now?",
+    "What would make tonight feel a little safer for you?",
+    "Have you had support from a GP, counsellor, or community service before?",
+    "Is there anything that makes asking for help harder for you?",
+  ];
+
+  const asked = new Set(input.askedQuestions.map((q) => q.toLowerCase().trim()));
+  const candidates = questionBank.filter((q) => !asked.has(q.toLowerCase()));
+  const max = input.maxQuestions ?? 6;
+  const min = input.minQuestions ?? 3;
+
+  if (input.entries.length >= max || (candidates.length === 0 && input.entries.length >= min)) {
+    return { question: "", shouldComplete: true };
+  }
+
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)]
+    ?? "What feels most important for me to understand before we choose your support pathway?";
+
+  return { question: chosen, shouldComplete: false };
+}
+
+function getAIClient(): OpenAI | null {
+  const token = process.env.GITHUB_TOKEN || process.env.OPENAI_API_KEY;
+  if (!token) return null;
+
+  const isGitHubModels = !!process.env.GITHUB_TOKEN && !process.env.OPENAI_API_KEY;
+  return new OpenAI({
+    baseURL: isGitHubModels ? "https://models.inference.ai.azure.com" : undefined,
+    apiKey: token,
+  });
 }
 
 function ruleBasedClassify(transcript: string): Classification {
@@ -110,19 +174,11 @@ Respond ONLY with valid JSON matching this exact schema:
 }`;
 
 export async function classifyWithAI(entries: CheckInEntry[]): Promise<TriagePayload> {
-  const token = process.env.GITHUB_TOKEN || process.env.OPENAI_API_KEY;
-
-  if (!token) {
+  const client = getAIClient();
+  if (!client) {
     console.warn("[aiTriage] No API key set — using rule-based fallback");
     return fallbackTriage(entries);
   }
-
-  // Use GitHub Models endpoint (or standard OpenAI if OPENAI_API_KEY is set)
-  const isGitHubModels = !!process.env.GITHUB_TOKEN && !process.env.OPENAI_API_KEY;
-  const client = new OpenAI({
-    baseURL: isGitHubModels ? "https://models.inference.ai.azure.com" : undefined,
-    apiKey: token,
-  });
 
   const conversationText = entries
     .map((e, i) => `Q${i + 1}: ${e.question}\nA${i + 1}: ${e.answer}`)
@@ -132,7 +188,7 @@ export async function classifyWithAI(entries: CheckInEntry[]): Promise<TriagePay
 
   try {
     const response = await client.chat.completions.create({
-      model: isGitHubModels ? "gpt-4o-mini" : "gpt-4o-mini",
+      model: "gpt-4o-mini",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userMessage },
@@ -173,5 +229,113 @@ export async function classifyWithAI(entries: CheckInEntry[]): Promise<TriagePay
   } catch (err) {
     console.error("[aiTriage] AI call failed, falling back to rules:", err);
     return fallbackTriage(entries);
+  }
+}
+
+export async function generateFollowUpWithAI(input: FollowUpInput): Promise<string> {
+  if (hasCrisisSignal(input.userAnswer)) {
+    return "Thank you for telling me that. Your safety matters right now. If you are in immediate danger, call 000 now. You can also call Lifeline on 13 11 14 while we stay with you.";
+  }
+
+  const client = getAIClient();
+  if (!client) {
+    return fallbackFollowUpQuestion(input);
+  }
+
+  const systemPrompt = `You are a warm support navigator for Hope Pathways.
+
+Write one short, human follow-up message (1-2 sentences) based on the user's latest answer.
+- Be calm, empathetic, plain-language.
+- No clinical jargon.
+- Gently reflect what they said, then ask the exact next question provided.
+- Do not add diagnosis.
+- Keep it under 45 words.
+- Return plain text only.`;
+
+  const userPrompt = `Current question: ${input.currentQuestion}
+User answer: ${input.userAnswer}
+Next question to ask exactly: ${input.nextQuestion}`;
+
+  try {
+    const response = await client.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.4,
+      max_tokens: 120,
+    });
+
+    const text = response.choices[0]?.message?.content?.trim();
+    return text || fallbackFollowUpQuestion(input);
+  } catch (err) {
+    console.error("[aiTriage] Follow-up generation failed, using fallback:", err);
+    return fallbackFollowUpQuestion(input);
+  }
+}
+
+export async function generateNextQuestionWithAI(input: NextQuestionInput): Promise<NextQuestionResult> {
+  const max = input.maxQuestions ?? 6;
+  const min = input.minQuestions ?? 3;
+
+  if (input.entries.length >= max) {
+    return { question: "", shouldComplete: true };
+  }
+
+  const transcript = input.entries
+    .map((entry, index) => `Q${index + 1}: ${entry.question}\nA${index + 1}: ${entry.answer}`)
+    .join("\n\n");
+
+  if (hasCrisisSignal(transcript)) {
+    return { question: "", shouldComplete: true };
+  }
+
+  const client = getAIClient();
+  if (!client) {
+    return fallbackNextQuestion(input);
+  }
+
+  const systemPrompt = `You are a warm support navigator for Hope Pathways.
+
+Create the NEXT single question for a mental health check-in.
+- Use plain, compassionate language.
+- Keep question <= 22 words.
+- Do not repeat previously asked questions.
+- Avoid clinical jargon and diagnosis.
+- If enough information has been gathered and at least ${min} questions were answered, return shouldComplete=true.
+- Always return JSON with shape: {"question": string, "shouldComplete": boolean}`;
+
+  const userPrompt = `Asked questions:\n${input.askedQuestions.join("\n- ")}\n\nConversation so far:\n${transcript}\n\nMin questions: ${min}\nMax questions: ${max}`;
+
+  try {
+    const response = await client.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.7,
+      max_tokens: 140,
+      response_format: { type: "json_object" },
+    });
+
+    const raw = response.choices[0]?.message?.content;
+    if (!raw) throw new Error("Empty response from AI");
+
+    const parsed = JSON.parse(raw) as Partial<NextQuestionResult>;
+    if (parsed.shouldComplete) {
+      return { question: "", shouldComplete: true };
+    }
+
+    const question = (parsed.question ?? "").trim();
+    if (!question) {
+      return fallbackNextQuestion(input);
+    }
+
+    return { question, shouldComplete: false };
+  } catch (err) {
+    console.error("[aiTriage] Next question generation failed, using fallback:", err);
+    return fallbackNextQuestion(input);
   }
 }

@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import db from "../db";
 import { io } from "../index";
 import { CheckInAnswer, ContactInfo, ResultType, TriageResult } from "../types";
+import { hasCrisisSignal } from "../services/aiTriage";
 
 const router = Router();
 
@@ -28,7 +29,9 @@ router.post("/:id/answer", (req: Request, res: Response) => {
   const { id } = req.params;
   const { step, answer } = req.body as CheckInAnswer;
 
-  const session = db.prepare("SELECT id FROM triage_sessions WHERE id = ?").get(id);
+  const session = db
+    .prepare("SELECT id, crisis_level FROM triage_sessions WHERE id = ?")
+    .get(id) as { id: string; crisis_level: ResultType | null } | undefined;
   if (!session) {
     res.status(404).json({ error: "Session not found" });
     return;
@@ -37,6 +40,25 @@ router.post("/:id/answer", (req: Request, res: Response) => {
   db.prepare(
     "INSERT INTO session_answers (session_id, step, answer) VALUES (?, ?, ?)"
   ).run(id, step, answer);
+
+  // Immediate escalation for suicidal/self-harm language during an active chat.
+  if (hasCrisisSignal(answer)) {
+    const alreadyCrisis = session.crisis_level === "crisis";
+    if (!alreadyCrisis) {
+      db.prepare(
+        "UPDATE triage_sessions SET crisis_level = 'crisis', notes = COALESCE(notes, ?) WHERE id = ?"
+      ).run("Immediate crisis language detected during active chat.", id);
+    }
+
+    const updated = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
+    io.emit("crisis_alert", {
+      session: updated,
+      latestAnswer: answer,
+      step,
+      detectedAt: new Date().toISOString(),
+    });
+    io.emit("new_triage", updated);
+  }
 
   res.json({ ok: true, step, answer });
 });
