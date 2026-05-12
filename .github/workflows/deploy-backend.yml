@@ -20,14 +20,12 @@ jobs:
         node-version: '18'
 
     - name: Install dependencies
-      run: |
-        cd backend
-        npm install
+      working-directory: backend
+      run: npm install
 
     - name: Build
-      run: |
-        cd backend
-        npm run build
+      working-directory: backend
+      run: npm run build
 
     - name: Deploy to Azure App Service
       uses: azure/webapps-deploy@v2
