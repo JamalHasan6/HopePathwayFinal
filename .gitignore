@@ -1,7 +1,7 @@
-# Dependencies
-# node_modules/
-# .pnp
-# .pnp.js
+Dependencies
+node_modules/
+.pnp
+.pnp.js
 
 # Build outputs
 dist/
