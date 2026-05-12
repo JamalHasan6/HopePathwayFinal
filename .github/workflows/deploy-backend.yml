@@ -1,4 +1,4 @@
-name: Deploy Backend to Azure
+name: Deploy Backend to Azure App Service
 
 on:
   push:
@@ -7,9 +7,6 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Frontend is handled automatically by Azure Static Web Apps
-  # See: azure-static-web-apps-happy-bush-0b1c48700.yml
-
   deploy-backend:
     runs-on: ubuntu-latest
 
@@ -22,17 +19,17 @@ jobs:
       with:
         node-version: '18'
 
-    - name: Install dependencies (Backend)
+    - name: Install dependencies
       run: |
         cd backend
         npm install
 
-    - name: Build Backend
+    - name: Build
       run: |
         cd backend
         npm run build
 
-    - name: Deploy Backend to Azure App Service
+    - name: Deploy to Azure App Service
       uses: azure/webapps-deploy@v2
       with:
         app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
