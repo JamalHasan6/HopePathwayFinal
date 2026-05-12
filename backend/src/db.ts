@@ -17,7 +17,8 @@ db.exec(`
     name          TEXT,
     phone         TEXT,
     address       TEXT,
-    notes         TEXT
+    notes         TEXT,
+    flags         TEXT
   );
 
   CREATE TABLE IF NOT EXISTS session_answers (
@@ -27,5 +28,12 @@ db.exec(`
     answer      TEXT NOT NULL
   );
 `);
+
+// Migrate existing DB: add flags column if it doesn't exist yet
+try {
+  db.exec("ALTER TABLE triage_sessions ADD COLUMN flags TEXT");
+} catch {
+  // Column already exists — safe to ignore
+}
 
 export default db;
