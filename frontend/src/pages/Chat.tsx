@@ -106,7 +106,7 @@ function Chat() {
     if (isCrisisText(text)) {
       const triage = await fetchAITriage(newAnswers, askedQuestions);
       beginDetailsCollection(
-        "Thank you for sharing that with me. To help us support you quickly, I will ask a few contact details now.",
+        "Thank you for trusting me with that. If it is okay with you, I would like to ask a couple of contact details so our team can support you quickly.",
         triage,
         newAnswers,
         true
@@ -141,7 +141,7 @@ function Chat() {
     setEndingChat(true);
     const triage = await fetchAITriage(answers, askedQuestions);
     beginDetailsCollection(
-      "Thank you for sharing with me today. Before we finish, I will collect your details so support staff can follow up.",
+      "Thank you for sharing with me today. Before we finish, could I take a few contact details so we can follow up and support you properly?",
       triage,
       answers,
       false
@@ -190,8 +190,8 @@ function Chat() {
       "Online support right now: Lifeline 13 11 14 and chat at lifeline.org.au, Beyond Blue at beyondblue.org.au, and SANE Forums at sane.org.";
 
     const detailPrompt = crisisDetails
-      ? `${supportLinks} You can type 'skip' for any question. What name should we use?`
-      : "You can type 'skip' for any question. What name should we use?";
+      ? `${supportLinks} If any question feels uncomfortable, you can type 'skip'. What name would you like us to use?`
+      : "If any question feels uncomfortable, you can type 'skip'. What name would you like us to use?";
 
     setTimeout(() => {
       setMessages((prev) => [...prev, { text: `${message}\n\n${detailPrompt}`, role: "assistant" }]);
