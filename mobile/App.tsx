@@ -11,6 +11,13 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const { height } = useWindowDimensions();
 
+  const handleRestart = () => {
+    setStarted(false);
+    setMessages([]);
+    setTriage(null);
+    setLoading(false);
+  };
+
   if (!started) {
     return (
       <View style={[styles.container, { minHeight: height }]}>
@@ -28,6 +35,7 @@ export default function App() {
         setTriage={setTriage}
         loading={loading}
         setLoading={setLoading}
+        onRestart={handleRestart}
       />
     </View>
   );
@@ -36,6 +44,10 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F5FAF7",
+    backgroundColor: "#FFFFFF",
+    maxWidth: 480,
+    ...(Platform.OS === "web"
+      ? { marginLeft: "auto" as any, marginRight: "auto" as any, shadowColor: "#253240", shadowOpacity: 0.08, shadowRadius: 40, shadowOffset: { width: 0, height: 16 } }
+      : {}),
   },
 });
