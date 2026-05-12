@@ -29,12 +29,17 @@ jobs:
         cd frontend
         npm run build
 
+    - name: Verify Frontend Build
+      run: |
+        ls -la frontend/dist/ || echo "Build output not found"
+
     - name: Deploy Frontend to Azure Static Web Apps
       uses: azure/static-web-apps-deploy@v1
       with:
         app_location: "frontend"
         output_location: "dist"
         azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+        skip_app_build: true
 
   deploy-backend:
     runs-on: ubuntu-latest
