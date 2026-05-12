@@ -7,16 +7,37 @@ import sessionRoutes from "./routes/session";
 import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
 
+const isProduction = process.env.NODE_ENV === "production";
+const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:3002"];
+const validatedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter((origin) => {
+    if (!origin) return false;
+    try {
+      const parsed = new URL(origin);
+      return parsed.protocol === "https:" || (!isProduction && parsed.protocol === "http:");
+    } catch {
+      return false;
+    }
+  });
+
+if (isProduction && validatedOrigins.length === 0) {
+  throw new Error("ALLOWED_ORIGINS must be set with HTTPS origins in production");
+}
+
+const corsOrigins = validatedOrigins.length > 0 ? validatedOrigins : DEFAULT_ALLOWED_ORIGINS;
+
 const app = express();
 const httpServer = createServer(app);
 
 export const io = new Server(httpServer, {
-  cors: { origin: ['http://localhost:5173', 'http://localhost:3002'], methods: ['GET', 'POST'] },
+  cors: { origin: corsOrigins, methods: ["GET", "POST"] },
 });
 
 const PORT = process.env.PORT || 3001;
 
-app.use(cors({ origin: ['http://localhost:5173', 'http://localhost:3002'] }));
+app.use(cors({ origin: corsOrigins }));
 app.use(express.json());
 
 app.use("/api/session", sessionRoutes);
@@ -35,7 +56,7 @@ io.on("connection", (socket) => {
 });
 
 httpServer.listen(PORT, () => {
-  console.log(`🌿 Hope Pathways backend running on http://localhost:${PORT}`);
+  console.log(`🌿 Hope Pathways backend running on port ${PORT}`);
 });
 
 export default app;
