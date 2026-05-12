@@ -33,10 +33,10 @@ app.use("/api/triage", triageRoutes);
 
 // Serve admin dashboard static files
 const adminDistPath = path.join(__dirname, 'admin');
-app.use('/admin', express.static(adminDistPath));
+app.use('/admin', express.static(adminDistPath, { maxAge: '1h' }));
 
-// Admin SPA fallback
-app.get('/admin*', (_req, res) => {
+// Admin SPA fallback (only for routes without file extensions)
+app.get(/^\/admin\/?$|^\/admin\/(?!.*\.)/, (_req, res) => {
   res.sendFile(path.join(adminDistPath, 'index.html'), (err) => {
     if (err) res.status(404).json({ error: 'Admin dashboard not found' });
   });
