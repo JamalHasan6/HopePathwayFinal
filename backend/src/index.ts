@@ -8,41 +8,25 @@ import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
 import { initDb } from "./db";
 
-const isProduction = process.env.NODE_ENV === "production";
 const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:5174",
   "http://localhost:3002",
   "http://localhost:3003",
+  "https://happy-bush-0b1c48700.7.azurestaticapps.net",
+  "https://kind-bay-067e62600.7.azurestaticapps.net",
 ];
-const validatedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
+const envOrigins = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",")
   .map((origin) => origin.trim())
-  .filter((origin) => {
-    if (!origin) return false;
-    try {
-      const parsed = new URL(origin);
-      return parsed.protocol === "https:" || (!isProduction && parsed.protocol === "http:");
-    } catch {
-      return false;
-    }
-  });
+  .filter(Boolean);
 
-if (isProduction && validatedOrigins.length === 0) {
-  throw new Error("ALLOWED_ORIGINS must be set with HTTPS origins in production");
-}
-
-const corsOrigins = validatedOrigins.length > 0 ? validatedOrigins : DEFAULT_ALLOWED_ORIGINS;
+const corsOrigins = envOrigins.length > 0
+  ? [...new Set([...DEFAULT_ALLOWED_ORIGINS, ...envOrigins])]
+  : DEFAULT_ALLOWED_ORIGINS;
 
 const app = express();
 const httpServer = createServer(app);
-
-const allowedOrigins = [
-  'http://localhost:5173',
-  'http://localhost:3002',
-  'https://happy-bush-0b1c48700.7.azurestaticapps.net',
-  'https://kind-bay-067e62600.7.azurestaticapps.net',
-];
 
 export const io = new Server(httpServer, {
   cors: { origin: corsOrigins, methods: ["GET", "POST"] },
