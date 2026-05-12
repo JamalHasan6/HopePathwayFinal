@@ -3,7 +3,6 @@ import express from "express";
 import cors from "cors";
 import { createServer } from "http";
 import { Server } from "socket.io";
-import path from "path";
 import sessionRoutes from "./routes/session";
 import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
@@ -15,8 +14,9 @@ const httpServer = createServer(app);
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3002',
-  'https://happy-bush-0b1c48700.7.azurestaticapps.net'
-];
+  'https://happy-bush-0b1c48700.7.azurestaticapps.net',
+  process.env.ADMIN_ORIGIN, // Azure Static Web App URL for admin frontend
+].filter(Boolean) as string[];
 
 export const io = new Server(httpServer, {
   cors: { origin: allowedOrigins, methods: ['GET', 'POST'] },
@@ -31,27 +31,10 @@ app.use("/api/session", sessionRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/triage", triageRoutes);
 
-// Serve admin dashboard
-const adminDistPath = path.join(__dirname, 'admin');
-
-// Admin static files (assets, index.html)
-app.use('/admin', express.static(adminDistPath, { maxAge: '1h' }));
-
-// Admin SPA fallback - serves index.html for all /admin routes that aren't files
-app.use('/admin', (_req, res) => {
-  res.sendFile(path.join(adminDistPath, 'index.html'), (err) => {
-    if (err) {
-      console.error('Failed to serve admin dashboard:', err);
-      res.status(404).send('Admin dashboard not found');
-    }
-  });
-});
-
 app.get("/", (_req, res) => {
   res.json({
     message: "Hope Pathways backend is running",
     health: "/api/health",
-    admin: "/admin",
   });
 });
 
