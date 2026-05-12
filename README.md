@@ -6,9 +6,13 @@ A calm, anonymous mental health navigation tool that helps someone who feels ove
 
 ---
 
-## Why static HTML / CSS / JS?
+## Tech stack
 
-Corporate proxy restrictions blocked `npm install`, Vite, and all CDN-based dependency installation during the hackathon. We pivoted to a **zero-dependency static prototype** that runs by opening a single HTML file in any browser — no build step, no server, no packages.
+| Layer | Technology |
+|-------|------------|
+| Frontend | React 18 · TypeScript · Vite · React Router |
+| Backend | Node.js · Express · TypeScript |
+| Data | In-memory (localStorage + server-side Map) |
 
 ---
 
@@ -20,33 +24,109 @@ People in crisis or emotional distress often face too many choices and not enoug
 
 ## MVP scope (3 pages)
 
-| Page | File | Purpose |
-|------|------|---------|
-| Landing | `index.html` | Calm entry point with urgent help links |
-| Guided check-in | `chat.html` | 4-step chat-style triage demo |
-| Result | `result.html` | Matched pathway recommendation |
+| Page | Route | Purpose |
+|------|-------|---------|
+| Landing | `/` | Calm entry point with urgent help links |
+| Guided check-in | `/chat` | 4-step chat-style triage |
+| Result | `/result` | Matched pathway recommendation |
 
 ---
 
 ## How to run
 
-1. Download or clone this folder.
-2. Open **`index.html`** in any modern browser (Chrome, Edge, Firefox, Safari).
-3. That's it — no install, no server, no build.
+### Prerequisites
+
+- **Node.js** ≥ 18
+- **npm** ≥ 9
+
+### 1. Install dependencies
+
+```bash
+# Backend
+cd backend
+npm install
+
+# Frontend
+cd ../frontend
+npm install
+```
+
+### 2. Start the backend
+
+```bash
+cd backend
+npm run dev
+```
+
+The API server starts at **http://localhost:3001**.
+
+### 3. Start the frontend
+
+```bash
+cd frontend
+npm run dev
+```
+
+The app opens at **http://localhost:5173**. The Vite dev server proxies `/api` requests to the backend automatically.
+
+### 4. Build for production
+
+```bash
+# Backend
+cd backend
+npm run build        # outputs to backend/dist/
+
+# Frontend
+cd ../frontend
+npm run build        # outputs to frontend/dist/
+```
 
 ---
 
-## File structure
+## Project structure
 
 ```
 HopePathways/
-  index.html      Landing page
-  chat.html       Guided check-in demo
-  result.html     Matched pathway result
-  styles.css      All styles (CSS variables, mobile-first)
-  script.js       Vanilla JS logic (localStorage, chat flow)
-  README.md       This file
+├── frontend/                   React + TypeScript + Vite
+│   ├── src/
+│   │   ├── pages/
+│   │   │   ├── Landing.tsx
+│   │   │   ├── Chat.tsx
+│   │   │   └── Result.tsx
+│   │   ├── components/
+│   │   │   ├── Header.tsx
+│   │   │   ├── ChatBubble.tsx
+│   │   │   ├── ProgressBar.tsx
+│   │   │   ├── ResultCard.tsx
+│   │   │   └── UrgentSupport.tsx
+│   │   ├── styles/global.css
+│   │   ├── types/index.ts
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   ├── package.json
+│   ├── vite.config.ts
+│   └── tsconfig.json
+├── backend/                    Node.js + Express + TypeScript
+│   ├── src/
+│   │   ├── index.ts
+│   │   ├── routes/session.ts
+│   │   └── types/index.ts
+│   ├── package.json
+│   └── tsconfig.json
+└── README.md
 ```
+
+---
+
+## API endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/session` | Create anonymous check-in session |
+| POST | `/api/session/:id/answer` | Submit a step answer |
+| POST | `/api/session/:id/complete` | Finalize session & get triage result |
+| GET | `/api/session/:id` | Retrieve session data |
+| GET | `/api/health` | Health check |
 
 ---
 
@@ -62,13 +142,14 @@ HopePathways/
 
 ## Future enhancements
 
-- **React + TypeScript** — Convert to a component-based architecture with type safety.
 - **AI-guided triage** — Use LLMs to provide empathetic, personalised navigation.
 - **SMS / WhatsApp entry** — Let users start the check-in via text message.
 - **Local support directory** — Real-time service availability and distance-based results.
 - **Staff dashboard** — Alert duty managers when a crisis pathway is triggered.
 - **Human escalation** — Warm handoff to a trained support worker mid-conversation.
 - **Follow-up check-ins** — Scheduled, opt-in follow-ups via preferred channel.
+- **Database** — Persist anonymous sessions (PostgreSQL / MongoDB).
+- **Deployment** — Docker container with CI/CD pipeline.
 
 ---
 
