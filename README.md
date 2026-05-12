@@ -177,6 +177,7 @@ This is enough for early/demo hosting. Add a managed Azure database later for sc
 
 - `ALLOWED_ORIGINS` (comma-separated origins for CORS + Socket.IO), for example:
   - `https://your-user-app.azurestaticapps.net,https://your-admin-app.azurestaticapps.net`
+  - In production, this must be set and uses HTTPS origins only
 - `OPENAI_API_KEY` or `GITHUB_TOKEN` (optional, enables AI triage)
 - `PORT` is provided by App Service automatically
 

@@ -7,6 +7,7 @@ import sessionRoutes from "./routes/session";
 import adminRoutes from "./routes/admin";
 import triageRoutes from "./routes/triage";
 
+const isProduction = process.env.NODE_ENV === "production";
 const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:3002"];
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
   .split(",")
@@ -15,11 +16,16 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? "")
     if (!origin) return false;
     try {
       const parsed = new URL(origin);
-      return parsed.protocol === "http:" || parsed.protocol === "https:";
+      return parsed.protocol === "https:" || (!isProduction && parsed.protocol === "http:");
     } catch {
       return false;
     }
   });
+
+if (isProduction && allowedOrigins.length === 0) {
+  throw new Error("ALLOWED_ORIGINS must be set with HTTPS origins in production");
+}
+
 const corsOrigins = allowedOrigins.length > 0 ? allowedOrigins : DEFAULT_ALLOWED_ORIGINS;
 
 const app = express();
