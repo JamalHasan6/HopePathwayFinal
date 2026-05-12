@@ -42,8 +42,11 @@ initDb()
     });
   })
   .catch((err) => {
-    console.error("Failed to connect to Azure SQL:", err);
-    process.exit(1);
+    console.warn("⚠️  Failed to connect to Azure SQL:", err.message);
+    console.warn("Starting backend without database. Some features will be unavailable.");
+    httpServer.listen(PORT, () => {
+      console.log(`🌿 Hope Pathways backend running on http://localhost:${PORT} (without DB)`);
+    });
   });
 
 export default app;
