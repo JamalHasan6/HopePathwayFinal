@@ -11,10 +11,10 @@ export default function SupportCard({ classification }: SupportCardProps) {
   if (classification === "hub_referral") {
     return (
       <View style={styles.card}>
-        <Text style={styles.title}>Visit Evolve Hub</Text>
+        <Text style={styles.title}>Visit Hope Pathways Hub</Text>
         <Text style={styles.message}>
           Based on what you've shared, talking to someone in person may help.
-          Evolve Mental Health & Wellbeing Hub offers free walk-in support in
+          The Hope Pathways Health and Wellbeing Hub offers free walk-in support in
           Newcastle CBD.
         </Text>
         <View style={styles.details}>
@@ -28,6 +28,28 @@ export default function SupportCard({ classification }: SupportCardProps) {
         >
           <Text style={styles.buttonText}>Show Hub Details</Text>
         </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (classification === "peer_support") {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.title}>Peer Support</Text>
+        <Text style={styles.message}>
+          Connection with others who understand lived experience can be a
+          powerful next step.
+        </Text>
+        <View style={styles.details}>
+          <TouchableOpacity
+            onPress={() => Linking.openURL("https://www.sane.org/peer-support/sane-forums")}
+          >
+            <Text style={styles.resourceLink}>🔗 SANE Forums</Text>
+          </TouchableOpacity>
+          <Text style={styles.detailText}>
+            You can also drop in at the Hope Pathways Hub — free, no appointment needed.
+          </Text>
+        </View>
       </View>
     );
   }

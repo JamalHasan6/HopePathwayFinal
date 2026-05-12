@@ -1,8 +1,8 @@
-export const API_BASE_URL = "https://YOUR_BACKEND_URL";
+export const API_BASE_URL = "http://localhost:3001";
 
 export const DEMO_SESSION_ID = "mobile-demo-session";
 
-export const INITIAL_MESSAGE = "Hi, I'm glad you're here. How are you feeling today?";
+export const INITIAL_MESSAGE = "Hi, I am really glad you are here. I am a support navigator with Hope Pathways from LMNSPN. How have you been feeling today, or what brought you here?";
 
 export const COLORS = {
   background: "#F5FAF7",
