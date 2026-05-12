@@ -73,3 +73,12 @@ jobs:
           app-name: 'hopepathways'
           slot-name: 'Production'
           package: ./backend-dist
+
+      - name: Set App Service environment variables
+        uses: azure/CLI@v2
+        with:
+          inlineScript: |
+            az webapp config appsettings set \
+              --name hopepathways \
+              --resource-group hope-pathways-rg \
+              --settings GITHUB_TOKEN="${{ secrets.AI_GITHUB_TOKEN }}" NODE_ENV=production
