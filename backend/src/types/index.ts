@@ -3,16 +3,30 @@ export interface CheckInAnswer {
   answer: string;
 }
 
+export type ResultType = "crisis" | "hub" | "peer" | "info";
+
+export type SessionStatus = "in_progress" | "completed";
+
 export interface CheckInSession {
   id: string;
-  answers: CheckInAnswer[];
-  resultType: ResultType;
-  createdAt: string;
+  crisis_level: ResultType;
+  status: SessionStatus;
+  created_at: string;
+  completed_at?: string | null;
+  name?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  notes?: string | null;
 }
-
-export type ResultType = "crisis" | "hub" | "peer" | "info";
 
 export interface TriageResult {
   resultType: ResultType;
   sessionId: string;
+}
+
+export interface ContactInfo {
+  name?: string;
+  phone?: string;
+  address?: string;
+  notes?: string;
 }

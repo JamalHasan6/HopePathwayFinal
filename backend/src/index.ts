@@ -1,27 +1,37 @@
 import express from "express";
 import cors from "cors";
+import { createServer } from "http";
+import { Server } from "socket.io";
 import sessionRoutes from "./routes/session";
+import adminRoutes from "./routes/admin";
 
 const app = express();
+const httpServer = createServer(app);
+
+export const io = new Server(httpServer, {
+  cors: { origin: "http://localhost:5173", methods: ["GET", "POST"] },
+});
+
 const PORT = process.env.PORT || 3001;
 
-// Middleware
 app.use(cors({ origin: "http://localhost:5173" }));
 app.use(express.json());
 
-// Routes
 app.use("/api/session", sessionRoutes);
+app.use("/api/admin", adminRoutes);
 
-// Health check
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "hope-pathways-backend" });
 });
 
-// FUTURE: WebSocket endpoint for real-time staff alerts on crisis escalation
-// FUTURE: SMS/WhatsApp webhook endpoints for multi-channel entry
-// FUTURE: Integration with local service directory API
+io.on("connection", (socket) => {
+  console.log(`Admin dashboard connected: ${socket.id}`);
+  socket.on("disconnect", () => {
+    console.log(`Admin dashboard disconnected: ${socket.id}`);
+  });
+});
 
-app.listen(PORT, () => {
+httpServer.listen(PORT, () => {
   console.log(`🌿 Hope Pathways backend running on http://localhost:${PORT}`);
 });
 

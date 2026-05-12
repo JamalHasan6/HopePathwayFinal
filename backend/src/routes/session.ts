@@ -1,91 +1,92 @@
 import { Router, Request, Response } from "express";
-import { CheckInAnswer, CheckInSession, ResultType, TriageResult } from "../types";
 import { randomUUID } from "crypto";
+import db from "../db";
+import { io } from "../index";
+import { CheckInAnswer, ContactInfo, ResultType, TriageResult } from "../types";
 
 const router = Router();
 
-// In-memory session store (replace with DB in production)
-const sessions: Map<string, CheckInSession> = new Map();
-
-/**
- * POST /api/session
- * Create a new anonymous check-in session
- */
+// POST /api/session — create anonymous session
 router.post("/", (_req: Request, res: Response) => {
-  const session: CheckInSession = {
-    id: randomUUID(),
-    answers: [],
-    resultType: "hub",
-    createdAt: new Date().toISOString(),
-  };
-  sessions.set(session.id, session);
-  res.status(201).json({ sessionId: session.id });
+  const id = randomUUID();
+  const created_at = new Date().toISOString();
+
+  db.prepare(
+    "INSERT INTO triage_sessions (id, created_at) VALUES (?, ?)"
+  ).run(id, created_at);
+
+  res.status(201).json({ sessionId: id });
 });
 
-/**
- * POST /api/session/:id/answer
- * Submit an answer for a step
- */
+// POST /api/session/:id/answer — submit a step answer
 router.post("/:id/answer", (req: Request, res: Response) => {
   const { id } = req.params;
   const { step, answer } = req.body as CheckInAnswer;
 
-  const session = sessions.get(id);
+  const session = db.prepare("SELECT id FROM triage_sessions WHERE id = ?").get(id);
   if (!session) {
     res.status(404).json({ error: "Session not found" });
     return;
   }
 
-  session.answers.push({ step, answer });
-  sessions.set(id, session);
+  db.prepare(
+    "INSERT INTO session_answers (session_id, step, answer) VALUES (?, ?, ?)"
+  ).run(id, step, answer);
 
   res.json({ ok: true, step, answer });
 });
 
-/**
- * POST /api/session/:id/complete
- * Finalize the session and return the triage result
- */
+// POST /api/session/:id/complete — finalise triage, optionally save contact info
 router.post("/:id/complete", (req: Request, res: Response) => {
   const { id } = req.params;
-  const session = sessions.get(id);
+  const { name, phone, address, notes } = req.body as ContactInfo;
 
+  const session = db.prepare("SELECT id FROM triage_sessions WHERE id = ?").get(id);
   if (!session) {
     res.status(404).json({ error: "Session not found" });
     return;
   }
 
-  const resultType = determineResult(session.answers);
-  session.resultType = resultType;
-  sessions.set(id, session);
+  const answers = db
+    .prepare("SELECT step, answer FROM session_answers WHERE session_id = ? ORDER BY step")
+    .all(id) as CheckInAnswer[];
 
-  // FUTURE: If resultType === "crisis", trigger staff alert via WebSocket/push
-  // FUTURE: Send SMS/WhatsApp confirmation to user if they opted in
-  // FUTURE: Log to analytics for anonymized reporting
+  const crisis_level = determineResult(answers);
+  const completed_at = new Date().toISOString();
 
-  const result: TriageResult = { resultType, sessionId: id };
+  db.prepare(`
+    UPDATE triage_sessions
+    SET crisis_level = ?, status = 'completed', completed_at = ?,
+        name = ?, phone = ?, address = ?, notes = ?
+    WHERE id = ?
+  `).run(crisis_level, completed_at, name ?? null, phone ?? null, address ?? null, notes ?? null, id);
+
+  const row = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
+
+  // Emit real-time event to admin dashboard
+  io.emit("new_triage", row);
+
+  const result: TriageResult = { resultType: crisis_level, sessionId: id };
   res.json(result);
 });
 
-/**
- * GET /api/session/:id
- * Retrieve session data (for result page)
- */
+// GET /api/session/:id — retrieve session (for result page)
 router.get("/:id", (req: Request, res: Response) => {
   const { id } = req.params;
-  const session = sessions.get(id);
+  const session = db.prepare("SELECT * FROM triage_sessions WHERE id = ?").get(id);
 
   if (!session) {
     res.status(404).json({ error: "Session not found" });
     return;
   }
 
-  res.json(session);
+  const answers = db
+    .prepare("SELECT step, answer FROM session_answers WHERE session_id = ? ORDER BY step")
+    .all(id);
+
+  res.json({ ...session as object, answers });
 });
 
-/**
- * Determine the result pathway from answers
- */
 function determineResult(answers: CheckInAnswer[]): ResultType {
   let crisis = false;
   let type: ResultType = "hub";

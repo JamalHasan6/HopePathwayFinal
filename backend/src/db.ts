@@ -1,0 +1,31 @@
+import Database, { Database as DB } from "better-sqlite3";
+import path from "path";
+import fs from "fs";
+
+const dataDir = path.join(__dirname, "../../data");
+if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+
+const db: DB = new Database(path.join(dataDir, "hopepathways.db"));
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS triage_sessions (
+    id            TEXT PRIMARY KEY,
+    crisis_level  TEXT NOT NULL DEFAULT 'hub',
+    status        TEXT NOT NULL DEFAULT 'in_progress',
+    created_at    TEXT NOT NULL,
+    completed_at  TEXT,
+    name          TEXT,
+    phone         TEXT,
+    address       TEXT,
+    notes         TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS session_answers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id  TEXT NOT NULL REFERENCES triage_sessions(id),
+    step        INTEGER NOT NULL,
+    answer      TEXT NOT NULL
+  );
+`);
+
+export default db;
