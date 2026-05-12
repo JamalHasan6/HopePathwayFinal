@@ -50,10 +50,14 @@ function Chat() {
 
   // Create a session in the backend as soon as the chat loads
   useEffect(() => {
-    fetch("/api/session", { method: "POST" })
+    // Guard: only create if we don't already have a session
+    if (sessionIdRef.current) return;
+    const controller = new AbortController();
+    fetch("/api/session", { method: "POST", signal: controller.signal })
       .then((r) => r.json())
       .then((data) => { sessionIdRef.current = data.sessionId; })
       .catch(() => { /* backend unavailable — continue without persistence */ });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
