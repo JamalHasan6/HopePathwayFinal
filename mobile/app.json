@@ -4,9 +4,22 @@
     "slug": "hope-pathways",
     "version": "1.0.0",
     "orientation": "portrait",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "web": {
       "bundler": "metro"
+    },
+    "android": {
+      "package": "com.hopepathways.mobile",
+      "versionCode": 1
+    },
+    "extra": {
+      "eas": {
+        "projectId": "28bd3b7e-23fc-4798-acc4-5abe1db33d3a"
+      }
     }
   }
 }
