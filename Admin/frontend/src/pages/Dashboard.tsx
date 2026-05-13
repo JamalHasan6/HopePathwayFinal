@@ -1,13 +1,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { Session, DashboardStats } from '../types';
+import API from '../config/api';
 import StatCard from '../components/StatCard';
 import SessionsTable from '../components/SessionsTable';
 import SessionDetailPanel from '../components/SessionDetailPanel';
 import styles from './Dashboard.module.css';
-import { apiUrl, SOCKET_DISABLED, SOCKET_URL } from '../config';
 
-const API_URL = apiUrl('/api/admin/sessions');
+const API_URL = `${API.endpoints.admin}/sessions`;
 
 interface CrisisAlert {
   session: Session;
@@ -60,13 +60,7 @@ export default function Dashboard() {
     const interval = setInterval(fetchSessions, 30000);
 
     // Real-time updates via socket.io — connect directly to backend
-    if (SOCKET_DISABLED || !SOCKET_URL) {
-      return () => {
-        clearInterval(interval);
-      };
-    }
-
-    const socket = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
+    const socket = io(API.base, { transports: ['websocket', 'polling'] });
     socket.on('connect_error', () => { /* backend may not be running, silently ignore */ });
 
     // New session started by end user

@@ -339,3 +339,146 @@ Create the NEXT single question for a mental health check-in.
     return fallbackNextQuestion(input);
   }
 }
+
+// ─── Conversational chat reply ────────────────────────────────────────────────
+
+export interface ChatTurnInput {
+  conversationHistory: Array<{ role: "assistant" | "user"; content: string }>;
+  entries: CheckInEntry[];
+  minQuestions?: number;
+  maxQuestions?: number;
+}
+
+export interface ChatTurnResult {
+  reply: string;
+  shouldComplete: boolean;
+}
+
+function contentAwareAck(answer: string): string {
+  const a = answer.toLowerCase();
+  if (a.length < 15) return "Thank you for sharing that.";
+  if (/\balone\b|no one|nobody|isolated|by myself|no friends/.test(a))
+    return "That sounds really isolating, and I want you to know you are not alone right now.";
+  if (/\bwork\b|job|boss|career|unemployed|workplace/.test(a))
+    return "It sounds like there is a lot of pressure around work — that can be really exhausting.";
+  if (/family|partner|\bkids\b|children|relationship|husband|wife|\bmum\b|\bdad\b/.test(a))
+    return "Thank you for sharing that — relationships can carry so much weight.";
+  if (/sleep|tired|exhausted|no energy|fatigue/.test(a))
+    return "When rest is hard to come by, everything feels heavier — I hear that.";
+  if (/not coping|overwhelmed|too much|can't handle|cant handle|struggling/.test(a))
+    return "Thank you for being so honest — it takes courage to say that things feel overwhelming.";
+  if (/\bokay\b|\bfine\b|\bgood\b|\balright\b/.test(a))
+    return "I am glad to hear that, though it sounds like something brought you here today.";
+  return "Thank you for sharing that — it sounds like things have been really hard.";
+}
+
+function contentAwareQuestion(answer: string, askedSoFar: string[]): string | null {
+  const a = answer.toLowerCase();
+  // askedSoFar contains full assistant messages (ack + question), so use .includes() not .has()
+  const askedLower = askedSoFar.map((q) => q.toLowerCase());
+  const isAsked = (question: string) =>
+    askedLower.some((msg) => msg.includes(question.toLowerCase()));
+
+  const candidates: Array<{ trigger?: RegExp; question: string }> = [
+    { trigger: /alone|no one|nobody|isolated/, question: "Do you have someone you trust that you could reach out to right now?" },
+    { trigger: /sleep|tired|exhausted/, question: "How has your sleep and eating been lately?" },
+    { trigger: /work|job|boss|career/, question: "How has all of this been affecting your day-to-day life?" },
+    { trigger: /family|partner|relationship|kids|children/, question: "How are things at home affecting how you are feeling?" },
+    { trigger: /overwhelmed|too much|struggling|not coping/, question: "What has helped you cope, even a little, when things get hard?" },
+    { question: "What has felt heaviest for you over the last few days?" },
+    { question: "When these feelings show up, what is usually happening around you?" },
+    { question: "Have you spoken to a GP, counsellor, or support service about this before?" },
+    { question: "Is there anything that makes reaching out or getting support harder for you?" },
+    { question: "What would help you feel even a little safer or calmer right now?" },
+  ];
+
+  const triggered = candidates.find((c) => c.trigger && c.trigger.test(a) && !isAsked(c.question));
+  if (triggered) return triggered.question;
+
+  const general = candidates.filter((c) => !c.trigger && !isAsked(c.question));
+  return general[0]?.question ?? null;
+}
+
+function fallbackChatReply(input: ChatTurnInput): ChatTurnResult {
+  const max = input.maxQuestions ?? 6;
+  const min = input.minQuestions ?? 3;
+  const count = input.entries.length;
+
+  if (count >= max) return { reply: "", shouldComplete: true };
+
+  const lastAnswer = input.entries[count - 1]?.answer ?? "";
+  const askedSoFar = input.conversationHistory
+    .filter((m) => m.role === "assistant")
+    .map((m) => m.content);
+
+  const ack = contentAwareAck(lastAnswer);
+  const nextQ = contentAwareQuestion(lastAnswer, askedSoFar);
+
+  if (!nextQ || count >= min && !nextQ) {
+    return { reply: "", shouldComplete: true };
+  }
+
+  return { reply: `${ack} ${nextQ}`, shouldComplete: false };
+}
+
+export async function generateChatReply(input: ChatTurnInput): Promise<ChatTurnResult> {
+  const max = input.maxQuestions ?? 6;
+  const min = input.minQuestions ?? 3;
+
+  if (input.entries.length >= max) return { reply: "", shouldComplete: true };
+
+  // Safety: always intercept crisis language before hitting AI
+  const lastAnswer = input.entries[input.entries.length - 1]?.answer ?? "";
+  if (hasCrisisSignal(lastAnswer)) {
+    return {
+      reply: "Thank you for telling me that. Your safety matters right now. If you are in immediate danger, please call 000 now. You can also call Lifeline on 13 11 14 — they are available 24 hours a day, 7 days a week.",
+      shouldComplete: true,
+    };
+  }
+
+  const client = getAIClient();
+  if (!client) return fallbackChatReply(input);
+
+  const systemPrompt = `You are a warm, calm support navigator for Hope Pathways — a mental health navigation service in Newcastle, NSW, Australia.
+
+Your job: keep a safe, empathetic conversation to understand how the person is feeling and what support they need.
+
+RULES:
+- Read the person's latest message carefully and respond to it specifically.
+- Start with ONE short empathetic acknowledgement sentence — reflect something they actually said, not a generic phrase.
+- Then ask ONE open-ended follow-up question (max 20 words) that naturally follows from their answer.
+- Plain language only — no clinical jargon, no diagnosis.
+- Never ask about suicidal thoughts directly; if risk is apparent, acknowledge and provide Lifeline 13 11 14 / 000.
+- If you have gathered enough information (at least ${min} questions answered, up to ${max} max), return shouldComplete=true with a gentle closing sentence instead of a question.
+
+The person has answered ${input.entries.length} question(s) so far. Min: ${min}, Max: ${max}.
+
+Reply ONLY with JSON: {"reply": "your full message here", "shouldComplete": boolean}`;
+
+  try {
+    const response = await client.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: systemPrompt },
+        ...input.conversationHistory.map((m) => ({
+          role: m.role as "user" | "assistant",
+          content: m.content,
+        })),
+      ],
+      temperature: 0.5,
+      max_tokens: 180,
+      response_format: { type: "json_object" },
+    });
+
+    const raw = response.choices[0]?.message?.content;
+    if (!raw) throw new Error("Empty AI response");
+
+    const parsed = JSON.parse(raw) as { reply?: string; shouldComplete?: boolean };
+    if (typeof parsed.reply !== "string" || !parsed.reply.trim()) throw new Error("No reply in response");
+
+    return { reply: parsed.reply.trim(), shouldComplete: !!parsed.shouldComplete };
+  } catch (err) {
+    console.error("[aiTriage] generateChatReply failed, using fallback:", err);
+    return fallbackChatReply(input);
+  }
+}
