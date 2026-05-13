@@ -14,10 +14,16 @@ const config: sql.config = {
 };
 
 let pool: sql.ConnectionPool | null = null;
+let dbAvailable = true;
+
+export function isDbAvailable(): boolean {
+  return dbAvailable;
+}
 
 export async function getPool(): Promise<sql.ConnectionPool> {
   if (!pool || !pool.connected) {
     pool = await sql.connect(config);
+    dbAvailable = true;
   }
   return pool;
 }

@@ -1,6 +1,6 @@
 import { Router, Request, Response } from "express";
 import sql from "mssql";
-import { getPool } from "../db";
+import { getPool, isDbAvailable } from "../db";
 import { io } from "../index";
 
 const router = Router();
@@ -14,7 +14,7 @@ router.get("/sessions", async (_req: Request, res: Response) => {
     res.json(result.recordset);
   } catch (err) {
     console.error("[GET /api/admin/sessions]", err);
-    res.status(500).json({ error: "Failed to fetch sessions" });
+    res.json([]);
   }
 });
 
@@ -40,7 +40,7 @@ router.get("/sessions/:id", async (req: Request, res: Response) => {
     res.json({ ...sessionResult.recordset[0], answers: answersResult.recordset });
   } catch (err) {
     console.error("[GET /api/admin/sessions/:id]", err);
-    res.status(500).json({ error: "Failed to fetch session" });
+    res.json({ error: "Session not found or database unavailable", answers: [] });
   }
 });
 
