@@ -44,7 +44,6 @@ function Chat() {
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
   const [detailStep, setDetailStep] = useState(0);
   const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string }>({});
-  const [detailsForCrisis, setDetailsForCrisis] = useState(false);
   const [endingChat, setEndingChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
@@ -108,8 +107,7 @@ function Chat() {
       beginDetailsCollection(
         "Thank you for trusting me with that. If it is okay with you, I would like to ask a couple of contact details so our team can support you quickly.",
         triage,
-        newAnswers,
-        true
+        newAnswers
       );
       return;
     }
@@ -143,8 +141,7 @@ function Chat() {
     beginDetailsCollection(
       "Thank you for sharing with me today. Before we finish, could I take a few contact details so we can follow up and support you properly?",
       triage,
-      answers,
-      false
+      answers
     );
     setEndingChat(false);
   }
@@ -172,16 +169,13 @@ function Chat() {
   function beginDetailsCollection(
     message: string,
     triage: TriagePayload,
-    finalAnswers: CheckInAnswer[],
-    crisisTriggered: boolean
+    finalAnswers: CheckInAnswer[]
   ) {
     setPendingTriage(triage);
     setPendingAnswers(finalAnswers);
     setPhase("details");
     setDetailStep(0);
     setContactInfo({});
-    const crisisDetails = crisisTriggered || triage.classification === "crisis";
-    setDetailsForCrisis(crisisDetails);
 
     setTimeout(() => {
       setMessages((prev) => [
@@ -206,30 +200,58 @@ function Chat() {
     let nextInfo = { ...contactInfo };
 
     if (detailStep === 0) {
-      // Collected phone — show crisis links (if applicable) then ask for name
+      // Collected phone first, then ask for preferred name.
       nextInfo = { ...nextInfo, phone: normalized };
       setDetailStep(1);
       setContactInfo(nextInfo);
-
-      const supportLinks = detailsForCrisis
-        ? "Online support right now: Lifeline 13 11 14 (lifeline.org.au), Beyond Blue (beyondblue.org.au), SANE Forums (sane.org).\n\n"
-        : "";
       setMessages((prev) => [
         ...prev,
-        { text: `${supportLinks}Thank you. What name would you like us to use for you?`, role: "assistant" },
+        {
+          text: "What name would you like us to use for you?",
+          role: "assistant",
+        },
       ]);
       return;
     }
 
-    // Step 1 — collected name, save everything and keep chatting
-    nextInfo = { ...nextInfo, name: normalized };
+    if (detailStep === 1) {
+      // Collected preferred name, then ask about immediate online support.
+      nextInfo = { ...nextInfo, name: normalized };
+      setDetailStep(2);
+      setContactInfo(nextInfo);
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: "Thank you for sharing that. Would you like to talk to someone online right now? You can say yes, no, or skip.",
+          role: "assistant",
+        },
+      ]);
+      return;
+    }
+
+    // Step 1 — collected online support preference, save details and keep chatting.
+    const wantsOnlineSupport = !!normalized && ["yes", "y", "sure", "ok", "okay", "please"].includes(normalized.toLowerCase());
     if (!pendingTriage) return;
+
+    if (wantsOnlineSupport) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: "Online support right now: Lifeline 13 11 14 (lifeline.org.au). Thank you.",
+          role: "assistant",
+        },
+      ]);
+    }
+
+    const updatedNotes = wantsOnlineSupport
+      ? `${pendingTriage.summary}\nUser asked for immediate online support options.`
+      : pendingTriage.summary;
+    const triageWithNotes: TriagePayload = { ...pendingTriage, summary: updatedNotes };
+
     setContactInfo(nextInfo);
     finalizeWithTriage(
-      detailsForCrisis
-        ? "Thank you. I have saved your details and flagged your request so support staff can follow up urgently."
-        : "Thank you. I have saved your details.",
-      pendingTriage,
+      "Thank you for sharing that with me.",
+      triageWithNotes,
       pendingAnswers,
       nextInfo
     );
@@ -280,7 +302,7 @@ function Chat() {
       setMessages((prev) => [
         ...prev,
         {
-          text: "I have saved those details. Is there anything else on your mind you would like to talk through?",
+          text: "Thank you. We can keep talking. What feels most important for you right now?",
           role: "assistant",
         },
       ]);
