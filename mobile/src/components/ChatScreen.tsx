@@ -6,15 +6,55 @@ import {
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
 import { ChatMessage, TriageResult, CheckInAnswer, Classification } from "../types";
-import { COLORS, API_BASE_URL, INITIAL_MESSAGE, MIN_CHECKIN_QUESTIONS, MAX_CHECKIN_QUESTIONS } from "../constants";
+import { COLORS, API_BASE_URL } from "../constants";
 import ChatBubble from "./ChatBubble";
 import SupportCard from "./SupportCard";
 import CrisisCard from "./CrisisCard";
+
+const OPENING_MESSAGE =
+  "Hi there — I'm really glad you reached out. You don't need to have the right words, whatever you're feeling is okay to share here. What's been on your mind, or what brought you here today?";
+
+const CRISIS_INLINE_MESSAGE =
+  "I hear you, and I want you to know that what you're feeling matters. You are not alone right now.\n\nIf you are in immediate danger, please reach out now:\n**Lifeline: 13 11 14** (24/7)\n**Emergency: 000**\n**Suicide Call Back: 1300 659 467**\n\nI'm still here with you. I'd like to take a couple of details so our team can follow up and support you properly.";
+
+function typingDelay(text: string): number {
+  const base = 800;
+  const perChar = 12;
+  return Math.min(base + text.length * perChar, 2200);
+}
+
+function TypingIndicatorBubble() {
+  const dot1 = useRef(new Animated.Value(0.3)).current;
+  const dot2 = useRef(new Animated.Value(0.3)).current;
+  const dot3 = useRef(new Animated.Value(0.3)).current;
+
+  useEffect(() => {
+    const animate = (dot: Animated.Value, delay: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(dot, { toValue: 1, duration: 400, useNativeDriver: true }),
+          Animated.timing(dot, { toValue: 0.3, duration: 400, useNativeDriver: true }),
+        ])
+      );
+    animate(dot1, 0).start();
+    animate(dot2, 200).start();
+    animate(dot3, 400).start();
+  }, []);
+
+  return (
+    <View style={styles.typingBubble}>
+      {[dot1, dot2, dot3].map((dot, i) => (
+        <Animated.View key={i} style={[styles.typingDot, { opacity: dot }]} />
+      ))}
+    </View>
+  );
+}
 
 interface ChatScreenProps {
   messages: ChatMessage[];
@@ -42,15 +82,17 @@ export default function ChatScreen({
   const [input, setInput] = useState("");
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<CheckInAnswer[]>([]);
-  const [askedQuestions, setAskedQuestions] = useState<string[]>([INITIAL_MESSAGE]);
+  const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
   const [finished, setFinished] = useState(false);
   const [showCrisis, setShowCrisis] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [phase, setPhase] = useState<"checkin" | "details">("checkin");
   const [detailStep, setDetailStep] = useState(0);
-  const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string; address?: string }>({});
+  const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string }>({});
   const [pendingTriage, setPendingTriage] = useState<TriageResult | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
+  const [endingChat, setEndingChat] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const flatListRef = useRef<FlatList>(null);
 
   // Create session on mount
@@ -65,7 +107,7 @@ export default function ChatScreen({
   useEffect(() => {
     if (messages.length === 0) {
       setMessages([
-        { id: "1", sender: "assistant", text: INITIAL_MESSAGE, timestamp: Date.now() },
+        { id: "1", sender: "assistant", text: OPENING_MESSAGE, timestamp: Date.now() },
       ]);
     }
   }, []);
@@ -84,10 +126,18 @@ export default function ChatScreen({
 
   const handleSubmit = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text || loading || finished) return;
+    if (!text || isTyping || finished) return;
 
     // Handle details collection phase
     if (phase === "details") {
+      const userMsg: ChatMessage = {
+        id: Date.now().toString(),
+        sender: "user",
+        text,
+        timestamp: Date.now(),
+      };
+      setMessages((prev) => [...prev, userMsg]);
+      setInput("");
       handleDetailSubmit(text);
       return;
     }
@@ -113,34 +163,62 @@ export default function ChatScreen({
       }).catch(() => {});
     }
 
-    // Crisis detection
+    // Crisis detection — show inline support message, then move to details
     if (isCrisisText(text)) {
-      const crisisTriage = buildCrisisTriage(newAnswers);
-      const crisisMessage =
-        "Thank you for telling me that. What you are feeling matters, and I want to make sure you get the right support right now. If you are in immediate danger, call 000 now. You can also call Lifeline on 13 11 14.";
-      beginDetailsCollection(crisisMessage, crisisTriage, newAnswers);
+      setIsTyping(true);
+      const triageResult = await fetchAITriage(newAnswers, askedQuestions);
+      setTimeout(() => {
+        setIsTyping(false);
+        addAssistantMessage(CRISIS_INLINE_MESSAGE);
+        setTimeout(() => {
+          beginDetailsCollection(
+            "Could we have your phone number in case we lose contact? You can type 'skip' if you'd prefer not to.",
+            triageResult,
+            newAnswers
+          );
+        }, 2000);
+      }, typingDelay(CRISIS_INLINE_MESSAGE));
       return;
     }
 
     // Ask AI for next question
-    setLoading(true);
+    setIsTyping(true);
     const next = await fetchAINextQuestion(newAnswers, askedQuestions);
+    const fallbackQuestion = buildFallbackPrompt(text);
+    const nextQuestion = next.question.trim() || fallbackQuestion;
+    const assistantText = next.shouldComplete
+      ? `${nextQuestion} Whenever you feel ready, you can tap "I'm ready to finish" below.`
+      : nextQuestion;
 
-    if (next.shouldComplete || newAnswers.length >= MAX_CHECKIN_QUESTIONS) {
-      const triageResult = await fetchAITriage(newAnswers, askedQuestions);
-      setLoading(false);
-      const closingMessage = buildRecommendationMessage(triageResult.classification);
-      beginDetailsCollection(closingMessage, triageResult, newAnswers);
+    const delay = typingDelay(assistantText);
+    setTimeout(() => {
+      setIsTyping(false);
+      setCurrentStep(newAnswers.length);
+      setAskedQuestions((prev) => [...prev, nextQuestion]);
+      addAssistantMessage(assistantText);
+    }, delay);
+  };
+
+  async function handleEndChat() {
+    if (finished || phase !== "checkin" || endingChat) return;
+    if (answers.length === 0) {
+      addAssistantMessage(
+        "Take your time — I'd love to hear at least a little about what's going on before we wrap up, so I can point you in the right direction."
+      );
       return;
     }
 
-    setLoading(false);
-    setCurrentStep(newAnswers.length);
-    setAskedQuestions((prev) => [...prev, next.question]);
+    setEndingChat(true);
+    setIsTyping(true);
+    const triageResult = await fetchAITriage(answers, askedQuestions);
+    const msg =
+      "Thank you for sharing with me today — it means a lot that you trusted me with this. Before we finish, could I take a couple of details so someone from our team can check in on you?";
     setTimeout(() => {
-      addAssistantMessage(next.question);
-    }, 300);
-  };
+      setIsTyping(false);
+      beginDetailsCollection(msg, triageResult, answers);
+      setEndingChat(false);
+    }, typingDelay(msg));
+  }
 
   function beginDetailsCollection(message: string, triageResult: TriageResult, finalAnswers: CheckInAnswer[]) {
     setPendingTriage(triageResult);
@@ -154,12 +232,9 @@ export default function ChatScreen({
       setShowCrisis(true);
     }
 
-    const detailPrompt =
-      "Before we finish, I can pass your details to support staff so they can follow up if needed. You can type 'skip' for any question. What name should we use?";
-
     setTimeout(() => {
-      addAssistantMessage(`${message}\n\n${detailPrompt}`);
-    }, 300);
+      addAssistantMessage(message);
+    }, 250);
   }
 
   function normalizeOptionalValue(value: string): string | undefined {
@@ -173,78 +248,106 @@ export default function ChatScreen({
     const text = rawInput.trim();
     if (!text) return;
 
-    const userMsg: ChatMessage = {
-      id: Date.now().toString(),
-      sender: "user",
-      text,
-      timestamp: Date.now(),
-    };
-    setMessages((prev) => [...prev, userMsg]);
-    setInput("");
-
     const normalized = normalizeOptionalValue(text);
     let nextInfo = { ...contactInfo };
-    let nextPrompt = "";
 
     if (detailStep === 0) {
-      nextInfo = { ...nextInfo, name: normalized };
-      setDetailStep(1);
-      nextPrompt = "Thank you. What phone number can we use to contact you?";
-    } else if (detailStep === 1) {
+      // Collected phone first, then ask for preferred name
       nextInfo = { ...nextInfo, phone: normalized };
-      setDetailStep(2);
-      nextPrompt = "Thanks. What suburb or address are you in today?";
-    } else {
-      nextInfo = { ...nextInfo, address: normalized };
+      setDetailStep(1);
       setContactInfo(nextInfo);
-      if (!pendingTriage) return;
-      finalizeWithTriage(
-        "Thank you. I have saved your details and your support pathway now.",
-        pendingTriage,
-        pendingAnswers,
-        nextInfo
-      );
+      setTimeout(() => {
+        addAssistantMessage("What name would you like us to use for you?");
+      }, 300);
       return;
     }
 
+    if (detailStep === 1) {
+      // Collected preferred name, then ask about immediate online support
+      nextInfo = { ...nextInfo, name: normalized };
+      setDetailStep(2);
+      setContactInfo(nextInfo);
+      setTimeout(() => {
+        addAssistantMessage(
+          "Thank you for sharing that. Would you like to talk to someone online right now? You can say yes, no, or skip."
+        );
+      }, 300);
+      return;
+    }
+
+    // Step 2 — collected online support preference, save details and finalize
+    const wantsOnlineSupport =
+      !!normalized &&
+      ["yes", "y", "sure", "ok", "okay", "please"].includes(normalized.toLowerCase());
+    if (!pendingTriage) return;
+
+    if (wantsOnlineSupport) {
+      addAssistantMessage(
+        "Online support right now: Lifeline 13 11 14 (lifeline.org.au). Thank you."
+      );
+    }
+
+    const updatedNotes = wantsOnlineSupport
+      ? `${pendingTriage.summary}\nUser asked for immediate online support options.`
+      : pendingTriage.summary;
+    const triageWithNotes: TriageResult = { ...pendingTriage, summary: updatedNotes };
+
     setContactInfo(nextInfo);
-    setTimeout(() => {
-      addAssistantMessage(nextPrompt);
-    }, 300);
+    finalizeWithTriage(
+      "Thank you for sharing that with me.",
+      triageWithNotes,
+      pendingAnswers,
+      nextInfo
+    );
   }
 
   async function finalizeWithTriage(
     message: string,
     triageResult: TriageResult,
     finalAnswers: CheckInAnswer[],
-    details?: { name?: string; phone?: string; address?: string }
+    details?: { name?: string; phone?: string }
   ) {
-    setFinished(true);
+    setIsTyping(true);
 
     setTimeout(() => {
+      setIsTyping(false);
       addAssistantMessage(message);
-    }, 300);
+    }, typingDelay(message));
 
-    // Persist completed session to backend
-    if (sessionId) {
-      try {
-        await fetch(`${API_BASE_URL}/api/session/${sessionId}/complete`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: details?.name,
-            phone: details?.phone,
-            address: details?.address,
-            notes: triageResult.summary,
-            resultType: classificationToResultType(triageResult.classification),
-            flags: triageResult.flags,
-          }),
-        });
-      } catch {}
-    }
+    setTimeout(async () => {
+      // Save contact details to backend
+      if (sessionId) {
+        try {
+          await fetch(`${API_BASE_URL}/api/session/${sessionId}/details`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: details?.name,
+              phone: details?.phone,
+              notes: triageResult.summary,
+              flags: triageResult.flags,
+            }),
+          });
+        } catch {
+          // Backend unavailable — continue without persistence
+        }
+      }
+
+      setFinished(true);
+      setPhase("checkin");
+      setPendingTriage(null);
+      setPendingAnswers([]);
+      setDetailStep(0);
+      setContactInfo({});
+      setIsTyping(true);
+      const closingMsg =
+        "Thank you for reaching out today. Your details have been saved and our team will follow up with you. Take care of yourself — and remember, Lifeline is always available on **13 11 14** if you need someone to talk to.";
+      setTimeout(() => {
+        setIsTyping(false);
+        addAssistantMessage(closingMsg);
+      }, typingDelay(closingMsg));
+    }, 2400);
   }
-
-  const progressPercent = Math.min(currentStep / MAX_CHECKIN_QUESTIONS, 1) * 100;
 
   return (
     <KeyboardAvoidingView
@@ -276,25 +379,6 @@ export default function ChatScreen({
         </View>
       </View>
 
-      {/* Progress dots */}
-      <View style={styles.progressContainer}>
-        <View style={styles.progressDots}>
-          {Array.from({ length: MAX_CHECKIN_QUESTIONS }, (_, i) => (
-            <View
-              key={i}
-              style={[
-                styles.dot,
-                i < currentStep && styles.dotDone,
-                i === currentStep && styles.dotActive,
-              ]}
-            />
-          ))}
-        </View>
-        <Text style={styles.progressText}>
-          Step {Math.min(currentStep + 1, MAX_CHECKIN_QUESTIONS)} of {MAX_CHECKIN_QUESTIONS}
-        </Text>
-      </View>
-
       {/* Messages */}
       <FlatList
         ref={flatListRef}
@@ -307,12 +391,7 @@ export default function ChatScreen({
         }
         ListFooterComponent={
           <>
-            {loading && (
-              <View style={styles.loadingRow}>
-                <ActivityIndicator size="small" color={COLORS.secondary} />
-                <Text style={styles.loadingText}>Thinking…</Text>
-              </View>
-            )}
+            {isTyping && <TypingIndicatorBubble />}
             {showCrisis && (
               <CrisisCard onContinue={() => setShowCrisis(false)} />
             )}
@@ -332,27 +411,35 @@ export default function ChatScreen({
           placeholder={finished ? "Check-in complete" : "Type your reply here..."}
           placeholderTextColor={COLORS.textSecondary}
           multiline
-          editable={!loading && !finished}
+          editable={!isTyping && !finished}
           onSubmitEditing={() => handleSubmit(input)}
         />
         <TouchableOpacity
-          style={[styles.sendButton, (loading || finished) && styles.sendButtonDisabled]}
+          style={[styles.sendButton, (isTyping || finished) && styles.sendButtonDisabled]}
           onPress={() => handleSubmit(input)}
-          disabled={loading || finished}
+          disabled={isTyping || finished}
         >
           <Text style={styles.sendText}>Send</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Restart */}
-      <TouchableOpacity style={styles.restartButton} onPress={onRestart}>
-        <Text style={styles.restartText}>↻ Restart demo</Text>
-      </TouchableOpacity>
+      {/* "I'm ready to finish" button — matches frontend */}
+      {phase === "checkin" && !finished && (
+        <TouchableOpacity
+          style={styles.endChatButton}
+          onPress={handleEndChat}
+          disabled={endingChat}
+        >
+          <Text style={[styles.endChatText, endingChat && { opacity: 0.4 }]}>
+            {endingChat ? "One moment..." : "I'm ready to finish"}
+          </Text>
+        </TouchableOpacity>
+      )}
     </KeyboardAvoidingView>
   );
 }
 
-// --- API calls (matching frontend) ---
+// --- API calls (matching frontend exactly) ---
 
 interface NextQuestionPayload {
   question: string;
@@ -375,8 +462,6 @@ async function fetchAINextQuestion(
       body: JSON.stringify({
         entries,
         askedQuestions,
-        minQuestions: MIN_CHECKIN_QUESTIONS,
-        maxQuestions: MAX_CHECKIN_QUESTIONS,
       }),
     });
 
@@ -413,7 +498,7 @@ async function fetchAITriage(answers: CheckInAnswer[], askedQuestions: string[])
   }
 }
 
-// --- Helper functions (matching frontend logic) ---
+// --- Helper functions (matching frontend logic exactly) ---
 
 function stripTriageBlock(text: string): string {
   return text.replace(/<TRIAGE>[\s\S]*?<\/TRIAGE>/g, "").trim();
@@ -443,6 +528,7 @@ function isCrisisText(text: string): boolean {
     "suicide", "kill myself", "end it", "end my life", "self harm", "self-harm",
     "harm myself", "harm others", "immediate danger", "i can't go on", "i cant go on",
     "i want to end it", "i don't want to be here", "i dont want to be here",
+    "want to die", "no point living", "not worth living",
   ];
   return signals.some((signal) => lower.includes(signal));
 }
@@ -472,18 +558,6 @@ function buildTriage(answers: CheckInAnswer[]): TriageResult {
     recommended_resource: recommendedResource(classification),
     language_detected: language,
     flags,
-  };
-}
-
-function buildCrisisTriage(answers: CheckInAnswer[]): TriageResult {
-  return {
-    classification: "crisis",
-    crisis: true,
-    summary:
-      "The person shared language indicating immediate safety risk, including possible suicidal or self-harm intent. They need urgent crisis support and immediate safety planning now.",
-    recommended_resource: "Lifeline 13 11 14 / Emergency 000",
-    language_detected: detectLanguage(answers.map((a) => a.answer).join(" ")),
-    flags: deriveFlags(answers.map((a) => a.answer).join(" ")),
   };
 }
 
@@ -526,26 +600,6 @@ function recommendedResource(classification: Classification): string {
   if (classification === "peer_support") return "SANE Forums";
   if (classification === "self_guided") return "Beyond Blue";
   return "Hope Pathways Health and Wellbeing Hub";
-}
-
-function buildRecommendationMessage(classification: Classification): string {
-  if (classification === "self_guided") {
-    return "Thank you for sharing this with me. A gentle self-guided start could help, and Beyond Blue has practical tools at beyondblue.org.au. If things feel heavier later, we can still connect you with the Hope Pathways Hub in Newcastle CBD.";
-  }
-  if (classification === "peer_support") {
-    return "Thank you for opening up with me. Connection support may be a good next step, and SANE Forums at sane.org can offer lived-experience community. You can also drop in at the Hope Pathways Hub in Newcastle CBD, free with no appointment needed.";
-  }
-  if (classification === "crisis") {
-    return "Thank you for telling me that. What you are feeling matters. If you are in immediate danger, call 000 now. You can also call Lifeline on 13 11 14.";
-  }
-  return "Thank you for sharing so honestly. The Hope Pathways Health and Wellbeing Hub sounds like a strong next step, and it is free walk-in support in Newcastle CBD (Mon-Fri 9am-8pm, Sat 10am-4pm). If your safety changes at any point, call Lifeline on 13 11 14.";
-}
-
-function classificationToResultType(classification: Classification): string {
-  if (classification === "crisis") return "crisis";
-  if (classification === "peer_support") return "peer";
-  if (classification === "self_guided") return "info";
-  return "hub";
 }
 
 // --- Styles matching frontend CSS ---
@@ -593,51 +647,27 @@ const styles = StyleSheet.create({
     color: "rgba(255,255,255,0.85)",
     marginTop: 2,
   },
-  progressContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    backgroundColor: COLORS.surface,
-  },
-  progressDots: {
-    flexDirection: "row",
-    gap: 6,
-  },
-  dot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: "#CDD5DB",
-  },
-  dotActive: {
-    backgroundColor: COLORS.secondary,
-  },
-  dotDone: {
-    backgroundColor: COLORS.accent,
-  },
-  progressText: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    fontWeight: "600",
-    marginLeft: 8,
-  },
   messageList: {
     paddingVertical: 20,
     paddingHorizontal: 20,
   },
-  loadingRow: {
+  typingBubble: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    alignSelf: "flex-start",
+    backgroundColor: COLORS.surface,
+    borderRadius: 20,
+    borderBottomLeftRadius: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    gap: 5,
+    marginTop: 4,
   },
-  loadingText: {
-    marginLeft: 8,
-    color: COLORS.textSecondary,
-    fontSize: 14,
+  typingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.textSecondary,
   },
   inputRow: {
     flexDirection: "row",
@@ -674,12 +704,13 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     fontSize: 15,
   },
-  restartButton: {
+  endChatButton: {
     alignItems: "center",
-    paddingVertical: 12,
+    paddingVertical: 8,
   },
-  restartText: {
-    fontSize: 13,
+  endChatText: {
+    fontSize: 12,
     color: COLORS.textSecondary,
+    opacity: 0.7,
   },
 });
