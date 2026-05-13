@@ -28,6 +28,20 @@
   border-left-color: var(--color-primary);
 }
 
+.clickable {
+  cursor: pointer;
+}
+
+.clickable:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
+.activeFilter {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .iconWrapper {
   width: 52px;
   height: 52px;

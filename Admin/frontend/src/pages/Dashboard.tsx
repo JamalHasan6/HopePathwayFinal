@@ -33,6 +33,7 @@ export default function Dashboard() {
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
   const [chatSession, setChatSession] = useState<Session | null>(null);
   const [crisisAlerts, setCrisisAlerts] = useState<CrisisAlert[]>([]);
+  const [statFilter, setStatFilter] = useState<'active' | 'crisis' | null>(null);
 
   const handleRowClick = useCallback((session: Session) => {
     setSelectedSession(session);
@@ -123,6 +124,18 @@ export default function Dashboard() {
     return d.getTime() === today.getTime() || d.getTime() === yesterday.getTime();
   });
 
+  const displayedSessions = statFilter === 'active'
+    ? sessions.filter((s) => s.status === 'in_progress')
+    : statFilter === 'crisis'
+      ? sessions.filter((s) => s.crisis_level === 'crisis')
+      : recent;
+
+  const sectionTitle = statFilter === 'active'
+    ? 'Active Sessions'
+    : statFilter === 'crisis'
+      ? 'Crisis Flagged Sessions'
+      : 'Recent Sessions';
+
   return (
     <div className={styles.page}>
       <div className={styles.header}>
@@ -137,9 +150,15 @@ export default function Dashboard() {
       </div>
 
       <div className={styles.statsGrid}>
-        <StatCard title="Active Sessions" count={stats.activeSessions} icon="🟢" variant="active" />
-        <StatCard title="Crisis Flagged" count={stats.crisisFlagged} icon="🚨" variant="crisis" />
-        <StatCard title="Today's Total" count={stats.todayTotal} icon="📊" variant="total" />
+        <StatCard title="Active Sessions" count={stats.activeSessions} icon="🟢" variant="active"
+          onClick={() => setStatFilter((f) => f === 'active' ? null : 'active')}
+          active={statFilter === 'active'} />
+        <StatCard title="Crisis Flagged" count={stats.crisisFlagged} icon="🚨" variant="crisis"
+          onClick={() => setStatFilter((f) => f === 'crisis' ? null : 'crisis')}
+          active={statFilter === 'crisis'} />
+        <StatCard title="Today's Total" count={stats.todayTotal} icon="📊" variant="total"
+          onClick={() => setStatFilter(null)}
+          active={statFilter === null} />
       </div>
 
       {crisisAlerts.length > 0 && (
@@ -162,11 +181,21 @@ export default function Dashboard() {
 
       <div className={styles.section}>
         <div className={styles.sectionHeader}>
-          <h2 className={styles.sectionTitle}>Recent Sessions</h2>
-          <span className={styles.sectionBadge}>{recent.length}</span>
+          <h2 className={styles.sectionTitle}>{sectionTitle}</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {statFilter && (
+              <button
+                onClick={() => setStatFilter(null)}
+                style={{ fontSize: '12px', padding: '2px 10px', borderRadius: '12px', border: '1px solid #ccc', background: 'transparent', cursor: 'pointer' }}
+              >
+                ✕ Clear filter
+              </button>
+            )}
+            <span className={styles.sectionBadge}>{displayedSessions.length}</span>
+          </div>
         </div>
         <div className={styles.card}>
-          <SessionsTable sessions={recent} onRowClick={handleRowClick} onChatClick={handleChatClick} />
+          <SessionsTable sessions={displayedSessions} onRowClick={handleRowClick} onChatClick={handleChatClick} />
         </div>
       </div>
 
