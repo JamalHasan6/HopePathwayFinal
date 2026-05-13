@@ -50,7 +50,7 @@ function Chat() {
   const [draft, setDraft] = useState("");
   const [finished, setFinished] = useState(false);
   const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
-  const [phase, setPhase] = useState<"checkin" | "details">("checkin");
+  const [phase, setPhase] = useState<"checkin" | "details" | "human">("checkin");
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
   const [detailStep, setDetailStep] = useState(0);
@@ -60,13 +60,51 @@ function Chat() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
   const triageDataRef = useRef<TriagePayload | null>(null);
+  const seenHumanMsgIds = useRef<Set<number>>(new Set());
 
-  // Restore existing chat session id if present so one chat maps to one backend session.
+  // Create or restore session eagerly on mount so admin can see it immediately
   useEffect(() => {
-    const storedSessionId = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (storedSessionId) {
-      sessionIdRef.current = storedSessionId;
+    const stored = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (stored) {
+      sessionIdRef.current = stored;
+    } else {
+      // Create session now so it appears in admin dashboard right away
+      fetch(apiUrl("/api/session"), { method: "POST" })
+        .then((r) => r.json())
+        .then((data: { sessionId?: string }) => {
+          if (data.sessionId) {
+            sessionIdRef.current = data.sessionId;
+            localStorage.setItem(SESSION_STORAGE_KEY, data.sessionId);
+          }
+        })
+        .catch(() => {});
     }
+  }, []);
+
+  // Poll for admin (support worker) messages every 3 seconds
+  useEffect(() => {
+    const poll = async () => {
+      const sid = sessionIdRef.current;
+      if (!sid) return;
+      try {
+        const res = await fetch(apiUrl(`/api/session/${sid}/human-messages`));
+        if (!res.ok) return;
+        const msgs = (await res.json()) as Array<{ id: number; sender: string; message: string; created_at: string }>;
+        const newAdminMsgs = msgs.filter((m) => m.sender === "admin" && !seenHumanMsgIds.current.has(m.id));
+        if (newAdminMsgs.length > 0) {
+          newAdminMsgs.forEach((m) => seenHumanMsgIds.current.add(m.id));
+          setPhase("human");
+          setMessages((prev) => [
+            ...prev,
+            ...newAdminMsgs.map((m) => ({ text: `💬 Support Worker: ${m.message}`, role: "assistant" as const })),
+          ]);
+        }
+      } catch {
+        // backend unavailable — silently ignore
+      }
+    };
+    const interval = setInterval(poll, 3000);
+    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
@@ -91,6 +129,21 @@ function Chat() {
   async function handleSubmit(rawText: string) {
     const text = rawText.trim();
     if (!text || finished) return;
+
+    if (phase === "human") {
+      // In human-intervention mode — send reply to support worker
+      setMessages((prev) => [...prev, { text, role: "user" }]);
+      setDraft("");
+      const sessionId = sessionIdRef.current;
+      if (sessionId) {
+        fetch(apiUrl(`/api/session/${sessionId}/human-message`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, sender: "user" }),
+        }).catch(() => {});
+      }
+      return;
+    }
 
     if (phase === "details") {
       setMessages((prev) => [...prev, { text, role: "user" }]);
