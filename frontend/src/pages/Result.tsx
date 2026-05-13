@@ -4,7 +4,11 @@ import { ResultType, TriagePayload } from "../types";
 
 function Result() {
   const navigate = useNavigate();
-  const resultType = (localStorage.getItem("hp_resultType") || "hub") as ResultType;
+  const storedResultType = localStorage.getItem("hp_resultType");
+  const VALID_RESULT_TYPES: ResultType[] = ["crisis", "hub", "peer", "info"];
+  const resultType: ResultType = VALID_RESULT_TYPES.includes(storedResultType as ResultType)
+    ? (storedResultType as ResultType)
+    : "hub";
   const triage = getStoredTriage();
 
   function handleRestart() {
@@ -85,9 +89,6 @@ function CrisisResult({ onRestart }: { onRestart: () => void }) {
         <a href="tel:131114" className="btn btn-warm btn-block">Lifeline 13 11 14</a>
         <a href="tel:1300659467" className="btn btn-warm btn-block">Suicide Call Back Service 1300 659 467</a>
       </div>
-
-      {/* FUTURE: In production this would trigger a staff alert via WebSocket */}
-      <p className="result-note">This prototype would alert staff in a real deployment.</p>
 
       <div className="result-actions">
         <button className="btn btn-secondary btn-small" onClick={onRestart}>Start again</button>

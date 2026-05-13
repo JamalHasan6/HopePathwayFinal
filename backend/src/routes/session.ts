@@ -1,15 +1,32 @@
 import { Router, Request, Response } from "express";
 import { randomUUID } from "crypto";
+import rateLimit from "express-rate-limit";
 import sql from "mssql";
 import { getPool } from "../db";
 import { io } from "../index";
 import { CheckInAnswer, ContactInfo, ResultType, TriageResult } from "../types";
 import { hasCrisisSignal } from "../services/aiTriage";
 
+const sessionCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  message: { error: "Too many sessions created, please try again later" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const answerLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 60,
+  message: { error: "Too many requests, please slow down" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 const router = Router();
 
 // POST /api/session — create anonymous session
-router.post("/", async (_req: Request, res: Response) => {
+router.post("/", sessionCreateLimiter, async (_req: Request, res: Response) => {
   try {
     const id = randomUUID();
     const created_at = new Date().toISOString();
@@ -34,7 +51,7 @@ router.post("/", async (_req: Request, res: Response) => {
 });
 
 // POST /api/session/:id/answer — submit a step answer
-router.post("/:id/answer", async (req: Request, res: Response) => {
+router.post("/:id/answer", answerLimiter, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { step, answer } = req.body as CheckInAnswer;
@@ -77,11 +94,64 @@ router.post("/:id/answer", async (req: Request, res: Response) => {
   }
 });
 
+// POST /api/session/:id/details — save contact details while chat continues
+router.post("/:id/details", async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { name, email, phone, address, wantsCall, notes, flags } = req.body as ContactInfo;
+    const pool = await getPool();
+
+    const check = await pool.request()
+      .input("id", sql.NVarChar(36), id)
+      .query("SELECT id FROM triage_sessions WHERE id = @id");
+
+    if (check.recordset.length === 0) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    const flagsJson = flags && flags.length > 0 ? JSON.stringify(flags) : null;
+
+    await pool.request()
+      .input("name", sql.NVarChar(255), name ?? null)
+      .input("email", sql.NVarChar(255), email ?? null)
+      .input("phone", sql.NVarChar(50), phone ?? null)
+      .input("address", sql.NVarChar(500), address ?? null)
+      .input("wants_call", sql.NVarChar(50), wantsCall ?? null)
+      .input("notes", sql.NVarChar(sql.MAX), notes ?? null)
+      .input("flags", sql.NVarChar(sql.MAX), flagsJson)
+      .input("id", sql.NVarChar(36), id)
+      .query(`
+        UPDATE triage_sessions
+        SET name = COALESCE(@name, name),
+            email = COALESCE(@email, email),
+            phone = COALESCE(@phone, phone),
+            address = COALESCE(@address, address),
+            wants_call = COALESCE(@wants_call, wants_call),
+            notes = COALESCE(@notes, notes),
+            flags = COALESCE(@flags, flags)
+        WHERE id = @id
+      `);
+
+    const rowResult = await pool.request()
+      .input("id", sql.NVarChar(36), id)
+      .query("SELECT * FROM triage_sessions WHERE id = @id");
+
+    const row = rowResult.recordset[0];
+    io.emit("new_triage", row);
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[POST /api/session/:id/details]", err);
+    res.status(500).json({ error: "Failed to save details" });
+  }
+});
+
 // POST /api/session/:id/complete — finalise triage, optionally save contact info
 router.post("/:id/complete", async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, phone, address, notes, resultType, flags } = req.body as ContactInfo;
+    const { name, email, phone, address, wantsCall, notes, resultType, flags } = req.body as ContactInfo;
     const pool = await getPool();
 
     const check = await pool.request()
@@ -106,15 +176,18 @@ router.post("/:id/complete", async (req: Request, res: Response) => {
       .input("crisis_level", sql.NVarChar(50), crisis_level)
       .input("completed_at", sql.NVarChar(50), completed_at)
       .input("name", sql.NVarChar(255), name ?? null)
+      .input("email", sql.NVarChar(255), email ?? null)
       .input("phone", sql.NVarChar(50), phone ?? null)
       .input("address", sql.NVarChar(500), address ?? null)
+      .input("wants_call", sql.NVarChar(50), wantsCall ?? null)
       .input("notes", sql.NVarChar(sql.MAX), notes ?? null)
       .input("flags", sql.NVarChar(sql.MAX), flagsJson)
       .input("id", sql.NVarChar(36), id)
       .query(`
         UPDATE triage_sessions
         SET crisis_level = @crisis_level, status = 'completed', completed_at = @completed_at,
-            name = @name, phone = @phone, address = @address, notes = @notes, flags = @flags
+            name = @name, email = @email, phone = @phone, address = @address,
+            wants_call = @wants_call, notes = @notes, flags = @flags
         WHERE id = @id
       `);
 

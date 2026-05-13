@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
 import ChatBubble from "../components/ChatBubble";
-import ProgressBar from "../components/ProgressBar";
 import { CheckInAnswer, ResultType } from "../types";
 import { apiUrl } from "../config";
+import { isCrisisText } from "../constants/crisis";
+
 type Classification = "self_guided" | "hub_referral" | "peer_support" | "crisis";
 
 interface TriagePayload {
@@ -16,19 +16,14 @@ interface TriagePayload {
   ai_powered?: boolean;
 }
 
-const FIXED_QUESTIONS = [
-  "How long have you been feeling this way?",
-  "What has felt heaviest for you over the last few days?",
-  "When these feelings show up, what is usually happening around you?",
-  "Have you spoken to a GP, counsellor, or support service about this before?",
-  "Is there someone you trust that you can lean on right now?",
-];
+interface NextQuestionPayload {
+  question: string;
+  shouldComplete: boolean;
+}
 
 const OPENING_MESSAGE =
   "Hi, I am really glad you are here. I am a support navigator with Hope Pathways from LMNSPN. How have you been feeling today, or what brought you here?";
 const SESSION_STORAGE_KEY = "hp_session_id";
-
-const MAX_CHECKIN_QUESTIONS = 6;
 
 interface Message {
   text: string;
@@ -36,20 +31,20 @@ interface Message {
 }
 
 function Chat() {
-  const navigate = useNavigate();
   const [currentStep, setCurrentStep] = useState(0);
-  const [totalSteps] = useState(MAX_CHECKIN_QUESTIONS);
   const [messages, setMessages] = useState<Message[]>([
     { text: OPENING_MESSAGE, role: "assistant" },
   ]);
   const [answers, setAnswers] = useState<CheckInAnswer[]>([]);
   const [draft, setDraft] = useState("");
   const [finished, setFinished] = useState(false);
+  const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
   const [phase, setPhase] = useState<"checkin" | "details">("checkin");
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
   const [detailStep, setDetailStep] = useState(0);
-  const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string; address?: string }>({});
+  const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string }>({});
+  const [endingChat, setEndingChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
 
@@ -85,6 +80,8 @@ function Chat() {
     if (!text || finished) return;
 
     if (phase === "details") {
+      setMessages((prev) => [...prev, { text, role: "user" }]);
+      setDraft("");
       handleDetailSubmit(text);
       return;
     }
@@ -101,28 +98,52 @@ function Chat() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ step: currentStep + 1, answer: text }),
-      }).catch(() => {});
+      }).catch((err) => console.error("[Chat] Failed to persist answer:", err));
     }
 
+    // If crisis language appears, immediately move to details intake.
     if (isCrisisText(text)) {
-      const triage = buildCrisisTriage(newAnswers);
-      const crisisMessage =
-        "Thank you for telling me that. What you are feeling matters, and I want to make sure you get the right support right now. If you are in immediate danger, call 000 now. You can also call Lifeline on 13 11 14.";
-      beginDetailsCollection(crisisMessage, triage, newAnswers);
+      const triage = await fetchAITriage(newAnswers, askedQuestions);
+      beginDetailsCollection(
+        "Thank you for trusting me with that. If it is okay with you, I would like to ask a couple of contact details so our team can support you quickly.",
+        triage,
+        newAnswers
+      );
       return;
     }
 
-    if (newAnswers.length >= MAX_CHECKIN_QUESTIONS) {
-      const triage = await fetchAITriage(newAnswers);
-      beginDetailsCollection(buildRecommendationMessage(triage.classification), triage, newAnswers);
-      return;
-    }
+    const next = await fetchAINextQuestion(newAnswers, askedQuestions);
+    const fallbackQuestion = buildNextPrompt(text);
+    const nextQuestion = next.question.trim() || fallbackQuestion;
+    const assistantText = next.shouldComplete
+      ? `${nextQuestion} When you are ready, use End Chat to finish and share your contact details.`
+      : nextQuestion;
 
-    const nextQuestion = FIXED_QUESTIONS[newAnswers.length - 1] ?? FIXED_QUESTIONS[FIXED_QUESTIONS.length - 1];
     setTimeout(() => {
       setCurrentStep(newAnswers.length);
-      setMessages((prev) => [...prev, { text: nextQuestion, role: "assistant" }]);
+      setAskedQuestions((prev) => [...prev, nextQuestion]);
+      setMessages((prev) => [...prev, { text: assistantText, role: "assistant" }]);
     }, 300);
+  }
+
+  async function handleEndChat() {
+    if (finished || phase !== "checkin" || endingChat) return;
+    if (answers.length === 0) {
+      setMessages((prev) => [
+        ...prev,
+        { text: "I can end the chat once you share at least one message so I can understand how to support you.", role: "assistant" },
+      ]);
+      return;
+    }
+
+    setEndingChat(true);
+    const triage = await fetchAITriage(answers, askedQuestions);
+    beginDetailsCollection(
+      "Thank you for sharing with me today. Before we finish, could I take a few contact details so we can follow up and support you properly?",
+      triage,
+      answers
+    );
+    setEndingChat(false);
   }
 
   function handleRestart() {
@@ -134,6 +155,7 @@ function Chat() {
     setDraft("");
     setFinished(false);
     setAnswers([]);
+    setAskedQuestions([OPENING_MESSAGE]);
     setPhase("checkin");
     setPendingTriage(null);
     setPendingAnswers([]);
@@ -144,18 +166,25 @@ function Chat() {
     sessionIdRef.current = null;
   }
 
-  function beginDetailsCollection(message: string, triage: TriagePayload, finalAnswers: CheckInAnswer[]) {
+  function beginDetailsCollection(
+    message: string,
+    triage: TriagePayload,
+    finalAnswers: CheckInAnswer[]
+  ) {
     setPendingTriage(triage);
     setPendingAnswers(finalAnswers);
     setPhase("details");
     setDetailStep(0);
     setContactInfo({});
 
-    const detailPrompt =
-      "Before we finish, I can pass your details to support staff so they can follow up if needed. You can type 'skip' for any question. What name should we use?";
-
     setTimeout(() => {
-      setMessages((prev) => [...prev, { text: `${message}\n\n${detailPrompt}`, role: "assistant" }]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: `${message}\n\nCould we have your phone number in case we lose contact? You can type 'skip' if you'd prefer not to.`,
+          role: "assistant",
+        },
+      ]);
     }, 250);
   }
 
@@ -169,42 +198,73 @@ function Chat() {
   function handleDetailSubmit(input: string) {
     const normalized = normalizeOptionalValue(input);
     let nextInfo = { ...contactInfo };
-    let nextPrompt = "";
 
     if (detailStep === 0) {
-      nextInfo = { ...nextInfo, name: normalized };
-      setDetailStep(1);
-      nextPrompt = "Thank you. What phone number can we use to contact you?";
-    } else if (detailStep === 1) {
+      // Collected phone first, then ask for preferred name.
       nextInfo = { ...nextInfo, phone: normalized };
-      setDetailStep(2);
-      nextPrompt = "Thanks. What suburb or address are you in today?";
-    } else {
-      nextInfo = { ...nextInfo, address: normalized };
-      if (!pendingTriage) return;
+      setDetailStep(1);
       setContactInfo(nextInfo);
-      finalizeWithTriage(
-        "Thank you. I have saved your details and your support pathway now.",
-        pendingTriage,
-        pendingAnswers,
-        nextInfo
-      );
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: "What name would you like us to use for you?",
+          role: "assistant",
+        },
+      ]);
       return;
     }
 
+    if (detailStep === 1) {
+      // Collected preferred name, then ask about immediate online support.
+      nextInfo = { ...nextInfo, name: normalized };
+      setDetailStep(2);
+      setContactInfo(nextInfo);
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: "Thank you for sharing that. Would you like to talk to someone online right now? You can say yes, no, or skip.",
+          role: "assistant",
+        },
+      ]);
+      return;
+    }
+
+    // Step 1 — collected online support preference, save details and keep chatting.
+    const wantsOnlineSupport = !!normalized && ["yes", "y", "sure", "ok", "okay", "please"].includes(normalized.toLowerCase());
+    if (!pendingTriage) return;
+
+    if (wantsOnlineSupport) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: "Online support right now: Lifeline 13 11 14 (lifeline.org.au). Thank you.",
+          role: "assistant",
+        },
+      ]);
+    }
+
+    const updatedNotes = wantsOnlineSupport
+      ? `${pendingTriage.summary}\nUser asked for immediate online support options.`
+      : pendingTriage.summary;
+    const triageWithNotes: TriagePayload = { ...pendingTriage, summary: updatedNotes };
+
     setContactInfo(nextInfo);
-    setMessages((prev) => [...prev, { text: nextPrompt, role: "assistant" }]);
+    finalizeWithTriage(
+      "Thank you for sharing that with me.",
+      triageWithNotes,
+      pendingAnswers,
+      nextInfo
+    );
   }
 
   function finalizeWithTriage(
     message: string,
     triage: TriagePayload,
     finalAnswers: CheckInAnswer[],
-    details?: { name?: string; phone?: string; address?: string }
+    details?: { name?: string; phone?: string }
   ) {
     const triageBlock = `<TRIAGE>\n${JSON.stringify(triage, null, 2)}\n</TRIAGE>`;
     const assistantMessage = `${message}\n\n${triageBlock}`;
-    setFinished(true);
 
     setTimeout(() => {
       setMessages((prev) => [...prev, { text: assistantMessage, role: "assistant" }]);
@@ -215,31 +275,37 @@ function Chat() {
       localStorage.setItem("hp_triage", JSON.stringify(triage));
       localStorage.setItem("hp_resultType", classificationToResultType(triage.classification));
 
-      // Persist completed session to backend DB
+      // Save contact details while keeping the chat active.
       const sessionId = await ensureSessionId();
       if (sessionId) {
         try {
-          await fetch(apiUrl(`/api/session/${sessionId}/complete`), {
+          await fetch(apiUrl(`/api/session/${sessionId}/details`), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name: details?.name,
               phone: details?.phone,
-              address: details?.address,
               notes: triage.summary,
-              resultType: classificationToResultType(triage.classification),
               flags: triage.flags,
             }),
           });
         } catch {
-          // Backend unavailable — result page still works via localStorage
+          // Backend unavailable — continue chat without persistence
         }
       }
 
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-      sessionIdRef.current = null;
-
-      navigate("/result");
+      setPhase("checkin");
+      setPendingTriage(null);
+      setPendingAnswers([]);
+      setDetailStep(0);
+      setContactInfo({});
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: "Thank you. We can keep talking. What feels most important for you right now?",
+          role: "assistant",
+        },
+      ]);
     }, 1600);
   }
 
@@ -250,9 +316,6 @@ function Chat() {
         <div className="logo">🌿 Hope Pathways</div>
         <div className="chat-subtitle">Support navigator</div>
       </div>
-
-      {/* Progress */}
-      <ProgressBar currentStep={Math.min(currentStep, totalSteps - 1)} totalSteps={totalSteps} />
 
       {/* Messages */}
       <div className="chat-messages">
@@ -269,6 +332,7 @@ function Chat() {
           value={draft}
           disabled={finished}
           placeholder={finished ? "Check-in complete" : "Type your reply here..."}
+          maxLength={1000}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -282,6 +346,12 @@ function Chat() {
         </button>
       </div>
 
+      {phase === "checkin" && !finished && (
+        <button className="btn btn-secondary btn-small" onClick={handleEndChat} disabled={endingChat}>
+          {endingChat ? "Ending..." : "End Chat"}
+        </button>
+      )}
+
       {/* Restart */}
       <button className="restart-link" onClick={handleRestart}>
         ↻ Restart demo
@@ -290,10 +360,45 @@ function Chat() {
   );
 }
 
-async function fetchAITriage(answers: CheckInAnswer[]): Promise<TriagePayload> {
+async function fetchAINextQuestion(
+  answers: CheckInAnswer[],
+  askedQuestions: string[]
+): Promise<NextQuestionPayload> {
   try {
     const entries = answers.map((a, idx) => ({
-      question: FIXED_QUESTIONS[idx - 1] ?? `Check-in question ${a.step}`,
+      question: askedQuestions[idx] ?? `Question ${a.step}`,
+      answer: a.answer,
+    }));
+
+    const res = await fetch(apiUrl("/api/triage/next-question"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entries,
+        askedQuestions,
+      }),
+    });
+
+    if (!res.ok) throw new Error(`API returned ${res.status}`);
+    const data = (await res.json()) as Partial<NextQuestionPayload>;
+    if (typeof data.question !== "string") throw new Error("Missing next question");
+    return {
+      question: data.question,
+      shouldComplete: !!data.shouldComplete,
+    };
+  } catch {
+    const lastAnswer = answers.length > 0 ? answers[answers.length - 1].answer : "";
+    return {
+      question: buildNextPrompt(lastAnswer),
+      shouldComplete: answers.length >= 4,
+    };
+  }
+}
+
+async function fetchAITriage(answers: CheckInAnswer[], askedQuestions: string[]): Promise<TriagePayload> {
+  try {
+    const entries = answers.map((a, idx) => ({
+      question: askedQuestions[idx] ?? `Check-in question ${a.step}`,
       answer: a.answer,
     }));
 
@@ -306,30 +411,33 @@ async function fetchAITriage(answers: CheckInAnswer[]): Promise<TriagePayload> {
     if (!res.ok) throw new Error(`API returned ${res.status}`);
     return (await res.json()) as TriagePayload;
   } catch {
+    // API unavailable — fall back to client-side rule-based triage
     return buildTriage(answers);
   }
 }
 
-function isCrisisText(text: string): boolean {
-  const lower = text.toLowerCase();
-  const signals = [
-    "suicide",
-    "kill myself",
-    "end it",
-    "end my life",
-    "self harm",
-    "self-harm",
-    "harm myself",
-    "harm others",
-    "immediate danger",
-    "i can't go on",
-    "i cant go on",
-    "i want to end it",
-    "i don't want to be here",
-    "i dont want to be here",
+function buildNextPrompt(lastUserText: string): string {
+  const reflection = buildReflection(lastUserText);
+  const followUps = [
+    "What has felt hardest for you in the last few days?",
+    "When do these feelings hit you the most during the day?",
+    "What support, if any, has helped even a little so far?",
+    "Is there someone you trust that you can lean on right now?",
+    "What would feeling a bit safer tonight look like for you?",
   ];
-  return signals.some((signal) => lower.includes(signal));
+
+  const index = Math.floor(Math.random() * followUps.length);
+  return `${reflection} ${followUps[index]}`;
 }
+
+function buildReflection(text: string): string {
+  if (text.length < 12) {
+    return "Thanks for sharing that with me.";
+  }
+  return "Thank you for sharing that, it sounds like this has been really hard.";
+}
+
+
 
 function buildTriage(answers: CheckInAnswer[]): TriagePayload {
   const transcript = answers.map((a) => a.answer).join(" ").toLowerCase();
@@ -360,18 +468,6 @@ function buildTriage(answers: CheckInAnswer[]): TriagePayload {
     recommended_resource: recommendedResource(classification),
     language_detected: language,
     flags,
-  };
-}
-
-function buildCrisisTriage(answers: CheckInAnswer[]): TriagePayload {
-  return {
-    classification: "crisis",
-    crisis: true,
-    summary:
-      "The person shared language indicating immediate safety risk, including possible suicidal or self-harm intent. They need urgent crisis support and immediate safety planning now.",
-    recommended_resource: "Lifeline 13 11 14 / Emergency 000",
-    language_detected: detectLanguage(answers.map((a) => a.answer).join(" ")),
-    flags: deriveFlags(answers.map((a) => a.answer).join(" ")),
   };
 }
 
@@ -422,16 +518,6 @@ function recommendedResource(classification: Classification): string {
   if (classification === "peer_support") return "SANE Forums";
   if (classification === "self_guided") return "Beyond Blue";
   return "Hope Pathways Health and Wellbeing Hub";
-}
-
-function buildRecommendationMessage(classification: Classification): string {
-  if (classification === "self_guided") {
-    return "Thank you for sharing this with me. A gentle self-guided start could help, and Beyond Blue has practical tools at beyondblue.org.au. If things feel heavier later, we can still connect you with the Hope Pathways Hub in Newcastle CBD.";
-  }
-  if (classification === "peer_support") {
-    return "Thank you for opening up with me. Connection support may be a good next step, and SANE Forums at sane.org can offer lived-experience community. You can also drop in at the Hope Pathways Hub in Newcastle CBD, free with no appointment needed.";
-  }
-  return "Thank you for sharing so honestly. The Hope Pathways Health and Wellbeing Hub sounds like a strong next step, and it is free walk-in support in Newcastle CBD (Mon-Fri 9am-8pm, Sat 10am-4pm). If your safety changes at any point, call Lifeline on 13 11 14.";
 }
 
 function classificationToResultType(classification: Classification): ResultType {

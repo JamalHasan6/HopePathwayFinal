@@ -34,12 +34,18 @@ export async function initDb(): Promise<void> {
       created_at    NVARCHAR(50)   NOT NULL,
       completed_at  NVARCHAR(50),
       name          NVARCHAR(255),
+      email         NVARCHAR(255),
       phone         NVARCHAR(50),
       address       NVARCHAR(500),
+      wants_call    NVARCHAR(50),
       notes         NVARCHAR(MAX),
       flags         NVARCHAR(MAX)
     )
   `);
+
+  // Migrate existing tables: add columns if they don't exist
+  await p.request().query("IF COL_LENGTH('triage_sessions', 'email') IS NULL ALTER TABLE triage_sessions ADD email NVARCHAR(255)");
+  await p.request().query("IF COL_LENGTH('triage_sessions', 'wants_call') IS NULL ALTER TABLE triage_sessions ADD wants_call NVARCHAR(50)");
 
   await p.request().query(`
     IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'session_answers')
