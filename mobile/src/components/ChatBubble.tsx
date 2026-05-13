@@ -30,8 +30,7 @@ export default function ChatBubble({ message }: ChatBubbleProps) {
 
 const styles = StyleSheet.create({
   row: {
-    marginVertical: 4,
-    paddingHorizontal: 12,
+    marginBottom: 12,
   },
   rowUser: {
     alignItems: "flex-end",
@@ -40,29 +39,27 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
   bubble: {
-    maxWidth: "80%",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 16,
+    maxWidth: "85%",
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderRadius: 20,
   },
   bubbleUser: {
-    backgroundColor: COLORS.primaryGreen,
-    borderBottomRightRadius: 4,
+    backgroundColor: COLORS.primary,
+    borderBottomRightRadius: 6,
   },
   bubbleAssistant: {
-    backgroundColor: COLORS.cardBackground,
-    borderBottomLeftRadius: 4,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
+    backgroundColor: COLORS.surface,
+    borderBottomLeftRadius: 6,
   },
   text: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 15,
+    lineHeight: 23,
   },
   textUser: {
     color: "#FFFFFF",
   },
   textAssistant: {
-    color: COLORS.text,
+    color: COLORS.textPrimary,
   },
 });

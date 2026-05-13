@@ -13,6 +13,7 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "http://localhost:5174",
   "http://localhost:3002",
   "http://localhost:3003",
+  "http://localhost:8081",
   "https://happy-bush-0b1c48700.7.azurestaticapps.net",
   "https://kind-bay-067e62600.7.azurestaticapps.net",
 ];
