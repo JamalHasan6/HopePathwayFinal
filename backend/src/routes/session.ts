@@ -317,4 +317,45 @@ function determineResult(answers: CheckInAnswer[]): ResultType {
   return crisis ? "crisis" : type;
 }
 
+// POST /api/session/:id/message — user sends a chat message (for live human chat)
+router.post("/:id/message", answerLimiter, async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { message } = req.body as { message: string };
+
+    if (!message?.trim()) {
+      res.status(400).json({ error: "message is required" });
+      return;
+    }
+
+    const pool = await getPool();
+
+    const check = await pool.request()
+      .input("id", sql.NVarChar(36), id)
+      .query("SELECT id FROM triage_sessions WHERE id = @id");
+
+    if (check.recordset.length === 0) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    const created_at = new Date().toISOString();
+    const insertResult = await pool.request()
+      .input("session_id", sql.NVarChar(36), id)
+      .input("sender", sql.NVarChar(10), "user")
+      .input("message", sql.NVarChar(sql.MAX), message.trim())
+      .input("created_at", sql.NVarChar(50), created_at)
+      .query("INSERT INTO human_chat_messages (session_id, sender, message, created_at) OUTPUT INSERTED.id VALUES (@session_id, @sender, @message, @created_at)");
+
+    const msgId: number = insertResult.recordset[0].id;
+    const msgPayload = { id: msgId, sessionId: id, sender: "user", message: message.trim(), created_at };
+    io.to(`session:${id}`).emit("human_message", msgPayload);
+
+    res.json({ ok: true, ...msgPayload });
+  } catch (err) {
+    console.error("[POST /api/session/:id/message]", err);
+    res.status(500).json({ error: "Failed to send message" });
+  }
+});
+
 export default router;

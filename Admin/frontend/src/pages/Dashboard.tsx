@@ -67,8 +67,8 @@ export default function Dashboard() {
 
     fetchSessions();
 
-    // Poll every 30s as fallback
-    const interval = setInterval(fetchSessions, 30000);
+    // Poll every 10s as fallback
+    const interval = setInterval(fetchSessions, 10000);
 
     // Real-time updates via socket.io — connect directly to backend
     const socket = io(API.base, { transports: ['websocket', 'polling'] });
@@ -79,9 +79,13 @@ export default function Dashboard() {
       setSessions((prev) => [session, ...prev.filter((s) => s.id !== session.id)]);
     });
 
-    // Session completed — update existing entry
+    // Session completed — update existing entry or add if missing
     socket.on('new_triage', (session: Session) => {
-      setSessions((prev) => prev.map((s) => s.id === session.id ? session : s));
+      setSessions((prev) => {
+        const exists = prev.some((s) => s.id === session.id);
+        if (exists) return prev.map((s) => s.id === session.id ? session : s);
+        return [session, ...prev];
+      });
     });
 
     socket.on('crisis_alert', (payload: CrisisAlert) => {

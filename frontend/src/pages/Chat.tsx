@@ -1,8 +1,9 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { io as socketIO, Socket } from "socket.io-client";
 import ChatBubble from "../components/ChatBubble";
 import TypingIndicator from "../components/TypingIndicator";
 import { CheckInAnswer, ResultType } from "../types";
-import { apiUrl } from "../config";
+import { apiUrl, API_BASE_URL } from "../config";
 import { isCrisisText } from "../constants/crisis";
 
 type Classification = "self_guided" | "hub_referral" | "peer_support" | "crisis";
@@ -48,40 +49,36 @@ function Chat() {
   ]);
   const [answers, setAnswers] = useState<CheckInAnswer[]>([]);
   const [draft, setDraft] = useState("");
-  const [finished, setFinished] = useState(false);
+  const [finished, _setFinished] = useState(false);
   const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
-  const [phase, setPhase] = useState<"checkin" | "details" | "human">("checkin");
+  const [phase, setPhase] = useState<"checkin" | "details">("checkin");
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
   const [detailStep, setDetailStep] = useState(0);
   const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string }>({});
   const [endingChat, setEndingChat] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
+  const [liveChat, setLiveChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
   const triageDataRef = useRef<TriagePayload | null>(null);
+  const socketRef = useRef<Socket | null>(null);
   const seenHumanMsgIds = useRef<Set<number>>(new Set());
 
-  // Create or restore session eagerly on mount so admin can see it immediately
+  // Every time the chat page loads, start a fresh session so it shows in
+  // the admin dashboard immediately.  Any stale id from a previous visit is
+  // cleared first.  We also connect the socket right away so admin messages
+  // can reach the user at any point during the conversation.
   useEffect(() => {
-    const stored = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (stored) {
-      sessionIdRef.current = stored;
-    } else {
-      // Create session now so it appears in admin dashboard right away
-      fetch(apiUrl("/api/session"), { method: "POST" })
-        .then((r) => r.json())
-        .then((data: { sessionId?: string }) => {
-          if (data.sessionId) {
-            sessionIdRef.current = data.sessionId;
-            localStorage.setItem(SESSION_STORAGE_KEY, data.sessionId);
-          }
-        })
-        .catch(() => {});
-    }
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    sessionIdRef.current = null;
+    ensureSessionId().then((id) => {
+      if (id) connectSocket(id);
+    });
   }, []);
 
-  // Poll for admin (support worker) messages every 3 seconds
+  // Poll for admin (support worker) messages every 3 seconds as a fallback
+  // in case the WebSocket connection drops or isn't established yet.
   useEffect(() => {
     const poll = async () => {
       const sid = sessionIdRef.current;
@@ -93,10 +90,10 @@ function Chat() {
         const newAdminMsgs = msgs.filter((m) => m.sender === "admin" && !seenHumanMsgIds.current.has(m.id));
         if (newAdminMsgs.length > 0) {
           newAdminMsgs.forEach((m) => seenHumanMsgIds.current.add(m.id));
-          setPhase("human");
+          setLiveChat(true);
           setMessages((prev) => [
             ...prev,
-            ...newAdminMsgs.map((m) => ({ text: `💬 Support Worker: ${m.message}`, role: "assistant" as const })),
+            ...newAdminMsgs.map((m) => ({ text: m.message, role: "assistant" as const })),
           ]);
         }
       } catch {
@@ -110,6 +107,38 @@ function Chat() {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  // Socket.IO: listen for admin messages when in live chat mode
+  const connectSocket = useCallback((sessionId: string) => {
+    if (socketRef.current) return; // already connected
+    const socket = socketIO(API_BASE_URL || "http://localhost:3001", {
+      transports: ["websocket", "polling"],
+    });
+    socket.on("connect", () => {
+      socket.emit("join_session", sessionId);
+    });
+    socket.on("human_message", (payload: { sessionId: string; sender: string; message: string }) => {
+      if (payload.sessionId !== sessionId) return;
+      if (payload.sender === "admin") {
+        // Switch to live-chat mode so the user's replies go to the admin
+        // instead of the AI, even if the user didn't explicitly opt in.
+        setLiveChat(true);
+        setMessages((prev) => [
+          ...prev,
+          { text: payload.message, role: "assistant" },
+        ]);
+      }
+    });
+    socketRef.current = socket;
+  }, []);
+
+  // Cleanup socket on unmount
+  useEffect(() => {
+    return () => {
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+    };
+  }, []);
 
   async function ensureSessionId(): Promise<string | null> {
     if (sessionIdRef.current) return sessionIdRef.current;
@@ -130,25 +159,25 @@ function Chat() {
     const text = rawText.trim();
     if (!text || finished) return;
 
-    if (phase === "human") {
-      // In human-intervention mode — send reply to support worker
-      setMessages((prev) => [...prev, { text, role: "user" }]);
-      setDraft("");
-      const sessionId = sessionIdRef.current;
-      if (sessionId) {
-        fetch(apiUrl(`/api/session/${sessionId}/human-message`), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, sender: "user" }),
-        }).catch(() => {});
-      }
-      return;
-    }
-
     if (phase === "details") {
       setMessages((prev) => [...prev, { text, role: "user" }]);
       setDraft("");
       handleDetailSubmit(text);
+      return;
+    }
+
+    // In live chat mode, send to human-message endpoint instead of AI
+    if (liveChat) {
+      setMessages((prev) => [...prev, { text, role: "user" }]);
+      setDraft("");
+      const sessionId = await ensureSessionId();
+      if (sessionId) {
+        fetch(apiUrl(`/api/session/${sessionId}/message`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text }),
+        }).catch(() => {});
+      }
       return;
     }
 
@@ -284,53 +313,54 @@ function Chat() {
       return;
     }
 
-    // Step 1 — collected online support preference, save details and keep chatting.
+    // Step 2 — collected online support preference.
     const wantsOnlineSupport = !!normalized && ["yes", "y", "sure", "ok", "okay", "please"].includes(normalized.toLowerCase());
     if (!pendingTriage) return;
-
-    if (wantsOnlineSupport) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          text: "Online support right now: Lifeline 13 11 14 (lifeline.org.au). Thank you.",
-          role: "assistant",
-        },
-      ]);
-    }
 
     const updatedNotes = wantsOnlineSupport
       ? `${pendingTriage.summary}\nUser asked for immediate online support options.`
       : pendingTriage.summary;
     const triageWithNotes: TriagePayload = { ...pendingTriage, summary: updatedNotes };
 
+    // Save details to backend regardless of choice
     setContactInfo(nextInfo);
-    finalizeWithTriage(
-      "Thank you for sharing that with me.",
-      triageWithNotes,
-      pendingAnswers,
-      nextInfo
-    );
+
+    if (wantsOnlineSupport) {
+      // Keep chat alive and connect to live human support via Socket.IO
+      keepChatAlive(
+        "Someone from our team will be with you shortly. In the meantime, I'm still here — feel free to keep sharing whatever is on your mind.",
+        triageWithNotes,
+        pendingAnswers,
+        nextInfo,
+        true
+      );
+    } else {
+      // User said no/skip — save details but keep chat open with AI
+      keepChatAlive(
+        "That's completely okay. I'm still here with you — we can keep talking for as long as you need. What feels most important for you right now?",
+        triageWithNotes,
+        pendingAnswers,
+        nextInfo,
+        false
+      );
+    }
   }
 
-  function finalizeWithTriage(
+  function keepChatAlive(
     message: string,
     triage: TriagePayload,
     finalAnswers: CheckInAnswer[],
-    details?: { name?: string; phone?: string }
+    details: { name?: string; phone?: string },
+    goLive: boolean
   ) {
     setIsTyping(true);
 
-    setTimeout(() => {
-      setIsTyping(false);
-      setMessages((prev) => [...prev, { text: message, role: "assistant" }]);
-    }, typingDelay(message));
-
-    setTimeout(async () => {
+    // Save details to backend so the dashboard can see them
+    (async () => {
       localStorage.setItem("hp_answers", JSON.stringify(finalAnswers));
       localStorage.setItem("hp_triage", JSON.stringify(triage));
       localStorage.setItem("hp_resultType", classificationToResultType(triage.classification));
 
-      // Save contact details while keeping the chat active.
       const sessionId = await ensureSessionId();
       if (sessionId) {
         try {
@@ -345,26 +375,31 @@ function Chat() {
             }),
           });
         } catch {
-          // Backend unavailable — continue chat without persistence
+          // Backend unavailable
+        }
+
+        // Enable live-chat mode so subsequent user messages go to the
+        // human-message endpoint instead of the AI.
+        if (goLive) {
+          setLiveChat(true);
         }
       }
+    })();
 
-      setFinished(true);
-      setPhase("checkin");
-      setPendingTriage(null);
-      setPendingAnswers([]);
-      setDetailStep(0);
-      setContactInfo({});
-      setIsTyping(true);
-      const closingMsg = "Thank you for reaching out today. Your details have been saved and our team will follow up with you. Take care of yourself — and remember, Lifeline is always available on **13 11 14** if you need someone to talk to.";
-      setTimeout(() => {
-        setIsTyping(false);
-        setMessages((prev) => [
-          ...prev,
-          { text: closingMsg, role: "assistant" },
-        ]);
-      }, typingDelay(closingMsg));
-    }, 2400);
+    // Return to checkin phase so user can keep chatting
+    setPhase("checkin");
+    setPendingTriage(null);
+    setPendingAnswers([]);
+    setDetailStep(0);
+    setContactInfo({});
+
+    setTimeout(() => {
+      setIsTyping(false);
+      setMessages((prev) => [
+        ...prev,
+        { text: message, role: "assistant" },
+      ]);
+    }, typingDelay(message));
   }
 
   return (
