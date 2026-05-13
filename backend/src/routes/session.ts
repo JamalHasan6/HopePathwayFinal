@@ -1,14 +1,31 @@
 import { Router, Request, Response } from "express";
 import { randomUUID } from "crypto";
+import rateLimit from "express-rate-limit";
 import db from "../db";
 import { io } from "../index";
 import { CheckInAnswer, ContactInfo, ResultType, TriageResult } from "../types";
 import { hasCrisisSignal } from "../services/aiTriage";
 
+const sessionCreateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  message: { error: "Too many sessions created, please try again later" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const answerLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 60,
+  message: { error: "Too many requests, please slow down" },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 const router = Router();
 
 // POST /api/session — create anonymous session
-router.post("/", (_req: Request, res: Response) => {
+router.post("/", sessionCreateLimiter, (_req: Request, res: Response) => {
   const id = randomUUID();
   const created_at = new Date().toISOString();
 
@@ -25,7 +42,7 @@ router.post("/", (_req: Request, res: Response) => {
 });
 
 // POST /api/session/:id/answer — submit a step answer
-router.post("/:id/answer", (req: Request, res: Response) => {
+router.post("/:id/answer", answerLimiter, (req: Request, res: Response) => {
   const { id } = req.params;
   const { step, answer } = req.body as CheckInAnswer;
 

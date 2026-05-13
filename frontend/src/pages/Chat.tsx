@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import ChatBubble from "../components/ChatBubble";
 import { CheckInAnswer, ResultType } from "../types";
 import { apiUrl } from "../config";
+import { isCrisisText } from "../constants/crisis";
 
 type Classification = "self_guided" | "hub_referral" | "peer_support" | "crisis";
 
@@ -42,8 +43,7 @@ function Chat() {
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
   const [detailStep, setDetailStep] = useState(0);
-  const [contactInfo, setContactInfo] = useState<{ name?: string; email?: string; phone?: string; address?: string; wantsCall?: string }>({});
-  const [askAddressInDetails, setAskAddressInDetails] = useState(true);
+  const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string }>({});
   const [detailsForCrisis, setDetailsForCrisis] = useState(false);
   const [endingChat, setEndingChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -99,7 +99,7 @@ function Chat() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ step: currentStep + 1, answer: text }),
-      }).catch(() => {});
+      }).catch((err) => console.error("[Chat] Failed to persist answer:", err));
     }
 
     // If crisis language appears, immediately move to details intake.
@@ -183,18 +183,14 @@ function Chat() {
     const crisisDetails = crisisTriggered || triage.classification === "crisis";
     setDetailsForCrisis(crisisDetails);
 
-    const shouldAskAddress = needsAddress(finalAnswers, triage);
-    setAskAddressInDetails(shouldAskAddress);
-
-    const supportLinks =
-      "Online support right now: Lifeline 13 11 14 and chat at lifeline.org.au, Beyond Blue at beyondblue.org.au, and SANE Forums at sane.org.";
-
-    const detailPrompt = crisisDetails
-      ? `${supportLinks} If any question feels uncomfortable, you can type 'skip'. What name would you like us to use?`
-      : "If any question feels uncomfortable, you can type 'skip'. What name would you like us to use?";
-
     setTimeout(() => {
-      setMessages((prev) => [...prev, { text: `${message}\n\n${detailPrompt}`, role: "assistant" }]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          text: `${message}\n\nCould we have your phone number in case we lose contact? You can type 'skip' if you'd prefer not to.`,
+          role: "assistant",
+        },
+      ]);
     }, 250);
   }
 
@@ -208,57 +204,42 @@ function Chat() {
   function handleDetailSubmit(input: string) {
     const normalized = normalizeOptionalValue(input);
     let nextInfo = { ...contactInfo };
-    let nextPrompt = "";
 
     if (detailStep === 0) {
-      nextInfo = { ...nextInfo, name: normalized };
-      setDetailStep(1);
-      nextPrompt = "Thank you. Could we also have an email in case we lose contact?";
-    } else if (detailStep === 1) {
-      nextInfo = { ...nextInfo, email: normalized };
-      setDetailStep(2);
-      nextPrompt = "Thanks. What phone number can we use to contact you?";
-    } else if (detailStep === 2) {
+      // Collected phone — show crisis links (if applicable) then ask for name
       nextInfo = { ...nextInfo, phone: normalized };
-      if (askAddressInDetails) {
-        setDetailStep(3);
-        nextPrompt = "Thanks. What suburb or address are you in today?";
-      } else {
-        setDetailStep(4);
-        nextPrompt = detailsForCrisis
-          ? "Would you like us to connect you on a call now with emergency services (000), Lifeline, or Hope Pathways support?"
-          : "Would you like one of our support workers to call you? (yes/no)";
-      }
-    } else if (detailStep === 3) {
-      nextInfo = { ...nextInfo, address: normalized };
-      setDetailStep(4);
-      nextPrompt = detailsForCrisis
-        ? "Would you like us to connect you on a call now with emergency services (000), Lifeline, or Hope Pathways support?"
-        : "Would you like one of our support workers to call you? (yes/no)";
-    } else {
-      nextInfo = { ...nextInfo, wantsCall: normalized };
-      if (!pendingTriage) return;
+      setDetailStep(1);
       setContactInfo(nextInfo);
-      finalizeWithTriage(
-        detailsForCrisis
-          ? "Thank you. I have saved your details and flagged your request so support staff can follow up urgently."
-          : "Thank you. I have saved your details and your support pathway now.",
-        pendingTriage,
-        pendingAnswers,
-        nextInfo
-      );
+
+      const supportLinks = detailsForCrisis
+        ? "Online support right now: Lifeline 13 11 14 (lifeline.org.au), Beyond Blue (beyondblue.org.au), SANE Forums (sane.org).\n\n"
+        : "";
+      setMessages((prev) => [
+        ...prev,
+        { text: `${supportLinks}Thank you. What name would you like us to use for you?`, role: "assistant" },
+      ]);
       return;
     }
 
+    // Step 1 — collected name, save everything and keep chatting
+    nextInfo = { ...nextInfo, name: normalized };
+    if (!pendingTriage) return;
     setContactInfo(nextInfo);
-    setMessages((prev) => [...prev, { text: nextPrompt, role: "assistant" }]);
+    finalizeWithTriage(
+      detailsForCrisis
+        ? "Thank you. I have saved your details and flagged your request so support staff can follow up urgently."
+        : "Thank you. I have saved your details.",
+      pendingTriage,
+      pendingAnswers,
+      nextInfo
+    );
   }
 
   function finalizeWithTriage(
     message: string,
     triage: TriagePayload,
     finalAnswers: CheckInAnswer[],
-    details?: { name?: string; email?: string; phone?: string; address?: string; wantsCall?: string }
+    details?: { name?: string; phone?: string }
   ) {
     const triageBlock = `<TRIAGE>\n${JSON.stringify(triage, null, 2)}\n</TRIAGE>`;
     const assistantMessage = `${message}\n\n${triageBlock}`;
@@ -281,10 +262,7 @@ function Chat() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               name: details?.name,
-              email: details?.email,
               phone: details?.phone,
-              address: details?.address,
-              wantsCall: details?.wantsCall,
               notes: triage.summary,
               flags: triage.flags,
             }),
@@ -302,7 +280,7 @@ function Chat() {
       setMessages((prev) => [
         ...prev,
         {
-          text: "Thanks, I have saved those details. We can keep chatting if you want to share more.",
+          text: "I have saved those details. Is there anything else on your mind you would like to talk through?",
           role: "assistant",
         },
       ]);
@@ -332,6 +310,7 @@ function Chat() {
           value={draft}
           disabled={finished}
           placeholder={finished ? "Check-in complete" : "Type your reply here..."}
+          maxLength={1000}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -436,39 +415,7 @@ function buildReflection(text: string): string {
   return "Thank you for sharing that, it sounds like this has been really hard.";
 }
 
-function needsAddress(answers: CheckInAnswer[], triage: TriagePayload): boolean {
-  const transcript = answers.map((a) => a.answer).join(" ").toLowerCase();
-  if (triage.classification === "crisis") return true;
-  return includesAny(transcript, [
-    "immediate danger",
-    "unsafe at home",
-    "where i am",
-    "alone at home",
-    "domestic violence",
-    "can someone come",
-  ]);
-}
 
-function isCrisisText(text: string): boolean {
-  const lower = text.toLowerCase();
-  const signals = [
-    "suicide",
-    "kill myself",
-    "end it",
-    "end my life",
-    "self harm",
-    "self-harm",
-    "harm myself",
-    "harm others",
-    "immediate danger",
-    "i can't go on",
-    "i cant go on",
-    "i want to end it",
-    "i don't want to be here",
-    "i dont want to be here",
-  ];
-  return signals.some((signal) => lower.includes(signal));
-}
 
 function buildTriage(answers: CheckInAnswer[]): TriagePayload {
   const transcript = answers.map((a) => a.answer).join(" ").toLowerCase();
