@@ -303,7 +303,10 @@ router.post("/:id/message", answerLimiter, async (req, res) => {
             .query("INSERT INTO human_chat_messages (session_id, sender, message, created_at) OUTPUT INSERTED.id VALUES (@session_id, @sender, @message, @created_at)");
         const msgId = insertResult.recordset[0].id;
         const msgPayload = { id: msgId, sessionId: id, sender: "user", message: message.trim(), created_at };
+        // Emit to session room AND globally so admin dashboard picks it up
+        // even if the admin socket hasn't joined this specific room yet.
         index_1.io.to(`session:${id}`).emit("human_message", msgPayload);
+        index_1.io.emit("human_message", msgPayload);
         res.json({ ok: true, ...msgPayload });
     }
     catch (err) {

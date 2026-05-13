@@ -349,7 +349,10 @@ router.post("/:id/message", answerLimiter, async (req: Request, res: Response) =
 
     const msgId: number = insertResult.recordset[0].id;
     const msgPayload = { id: msgId, sessionId: id, sender: "user", message: message.trim(), created_at };
+    // Emit to session room AND globally so admin dashboard picks it up
+    // even if the admin socket hasn't joined this specific room yet.
     io.to(`session:${id}`).emit("human_message", msgPayload);
+    io.emit("human_message", msgPayload);
 
     res.json({ ok: true, ...msgPayload });
   } catch (err) {

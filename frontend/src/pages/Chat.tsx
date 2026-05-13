@@ -65,11 +65,15 @@ function Chat() {
   const socketRef = useRef<Socket | null>(null);
   const seenHumanMsgIds = useRef<Set<number>>(new Set());
 
+  const creatingSession = useRef(false);
+
   // Every time the chat page loads, start a fresh session so it shows in
   // the admin dashboard immediately.  Any stale id from a previous visit is
   // cleared first.  We also connect the socket right away so admin messages
   // can reach the user at any point during the conversation.
   useEffect(() => {
+    if (creatingSession.current) return; // guard against React Strict Mode double-invoke
+    creatingSession.current = true;
     localStorage.removeItem(SESSION_STORAGE_KEY);
     sessionIdRef.current = null;
     ensureSessionId().then((id) => {
@@ -117,9 +121,12 @@ function Chat() {
     socket.on("connect", () => {
       socket.emit("join_session", sessionId);
     });
-    socket.on("human_message", (payload: { sessionId: string; sender: string; message: string }) => {
+    socket.on("human_message", (payload: { id?: number; sessionId: string; sender: string; message: string }) => {
       if (payload.sessionId !== sessionId) return;
       if (payload.sender === "admin") {
+        // De-duplicate: if this message has an id that polling already delivered, skip it
+        if (payload.id != null && seenHumanMsgIds.current.has(payload.id)) return;
+        if (payload.id != null) seenHumanMsgIds.current.add(payload.id);
         // Switch to live-chat mode so the user's replies go to the admin
         // instead of the AI, even if the user didn't explicitly opt in.
         setLiveChat(true);
