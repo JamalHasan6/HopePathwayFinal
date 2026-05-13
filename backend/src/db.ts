@@ -1,53 +1,59 @@
-import Database, { Database as DB } from "better-sqlite3";
-import path from "path";
-import fs from "fs";
+import sql from "mssql";
 
-const dataDir = path.join(__dirname, "../../data");
-if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
+const config: sql.config = {
+  server: "hpathway.database.windows.net",
+  database: "hpathway1",
+  port: 1433,
+  user: process.env.DB_USER || "hpathway",
+  password: process.env.DB_PASSWORD,
+  options: {
+    encrypt: true,
+    trustServerCertificate: false,
+    connectTimeout: 30000,
+  },
+};
 
-const db: DB = new Database(path.join(dataDir, "hopepathways.db"));
+let pool: sql.ConnectionPool | null = null;
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS triage_sessions (
-    id            TEXT PRIMARY KEY,
-    crisis_level  TEXT NOT NULL DEFAULT 'hub',
-    status        TEXT NOT NULL DEFAULT 'in_progress',
-    created_at    TEXT NOT NULL,
-    completed_at  TEXT,
-    name          TEXT,
-    email         TEXT,
-    phone         TEXT,
-    address       TEXT,
-    wants_call    TEXT,
-    notes         TEXT,
-    flags         TEXT
-  );
-
-  CREATE TABLE IF NOT EXISTS session_answers (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id  TEXT NOT NULL REFERENCES triage_sessions(id),
-    step        INTEGER NOT NULL,
-    answer      TEXT NOT NULL
-  );
-`);
-
-// Migrate existing DB: add flags column if it doesn't exist yet
-try {
-  db.exec("ALTER TABLE triage_sessions ADD COLUMN flags TEXT");
-} catch {
-  // Column already exists — safe to ignore
+export async function getPool(): Promise<sql.ConnectionPool> {
+  if (!pool || !pool.connected) {
+    pool = await sql.connect(config);
+  }
+  return pool;
 }
 
-try {
-  db.exec("ALTER TABLE triage_sessions ADD COLUMN wants_call TEXT");
-} catch {
-  // Column already exists — safe to ignore
-}
+export async function initDb(): Promise<void> {
+  const p = await getPool();
 
-try {
-  db.exec("ALTER TABLE triage_sessions ADD COLUMN email TEXT");
-} catch {
-  // Column already exists — safe to ignore
-}
+  await p.request().query(`
+    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'triage_sessions')
+    CREATE TABLE triage_sessions (
+      id            NVARCHAR(36)   NOT NULL PRIMARY KEY,
+      crisis_level  NVARCHAR(50)   NOT NULL DEFAULT 'hub',
+      status        NVARCHAR(50)   NOT NULL DEFAULT 'in_progress',
+      created_at    NVARCHAR(50)   NOT NULL,
+      completed_at  NVARCHAR(50),
+      name          NVARCHAR(255),
+      email         NVARCHAR(255),
+      phone         NVARCHAR(50),
+      address       NVARCHAR(500),
+      wants_call    NVARCHAR(50),
+      notes         NVARCHAR(MAX),
+      flags         NVARCHAR(MAX)
+    )
+  `);
 
-export default db;
+  // Migrate existing tables: add columns if they don't exist
+  await p.request().query("IF COL_LENGTH('triage_sessions', 'email') IS NULL ALTER TABLE triage_sessions ADD email NVARCHAR(255)");
+  await p.request().query("IF COL_LENGTH('triage_sessions', 'wants_call') IS NULL ALTER TABLE triage_sessions ADD wants_call NVARCHAR(50)");
+
+  await p.request().query(`
+    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'session_answers')
+    CREATE TABLE session_answers (
+      id          INT IDENTITY(1,1) PRIMARY KEY,
+      session_id  NVARCHAR(36)  NOT NULL REFERENCES triage_sessions(id),
+      step        INT           NOT NULL,
+      answer      NVARCHAR(MAX) NOT NULL
+    )
+  `);
+}
