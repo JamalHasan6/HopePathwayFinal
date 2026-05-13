@@ -49,7 +49,7 @@ function Chat() {
   ]);
   const [answers, setAnswers] = useState<CheckInAnswer[]>([]);
   const [draft, setDraft] = useState("");
-  const [finished, _setFinished] = useState(false);
+  const [finished, setFinished] = useState(false);
   const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
   const [phase, setPhase] = useState<"checkin" | "details">("checkin");
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
@@ -237,22 +237,31 @@ function Chat() {
   }
 
   async function handleEndChat() {
-    if (finished || phase !== "checkin" || endingChat) return;
-    if (answers.length === 0) {
-      setMessages((prev) => [
-        ...prev,
-        { text: "Take your time — I'd love to hear at least a little about what's going on before we wrap up, so I can point you in the right direction.", role: "assistant" },
-      ]);
-      return;
-    }
+    if (finished || endingChat) return;
 
     setEndingChat(true);
     setIsTyping(true);
-    const triage = await fetchAITriage(answers, askedQuestions);
-    const msg = "Thank you for sharing with me today — it means a lot that you trusted me with this. Before we finish, could I take a couple of details so someone from our team can check in on you?";
-    await new Promise((r) => setTimeout(r, typingDelay(msg)));
+
+    const closingMsg = "Thank you for reaching out today. Take care of yourself — and remember, Lifeline is always available on **13 11 14** if you need someone to talk to.";
+    await new Promise((r) => setTimeout(r, typingDelay(closingMsg)));
     setIsTyping(false);
-    beginDetailsCollection(msg, triage, answers);
+    setMessages((prev) => [...prev, { text: closingMsg, role: "assistant" }]);
+
+    // Complete the session on the backend (marks status = 'completed')
+    const sessionId = sessionIdRef.current;
+    if (sessionId) {
+      fetch(apiUrl(`/api/session/${sessionId}/complete`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }).catch(() => {});
+    }
+
+    // Clear session so next visit creates a fresh one
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    socketRef.current?.disconnect();
+    socketRef.current = null;
+    setFinished(true);
     setEndingChat(false);
   }
 
