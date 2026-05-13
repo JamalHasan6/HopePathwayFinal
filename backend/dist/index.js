@@ -9,54 +9,55 @@ const express_1 = __importDefault(require("express"));
 const cors_1 = __importDefault(require("cors"));
 const http_1 = require("http");
 const socket_io_1 = require("socket.io");
-const path_1 = __importDefault(require("path"));
 const session_1 = __importDefault(require("./routes/session"));
 const admin_1 = __importDefault(require("./routes/admin"));
 const triage_1 = __importDefault(require("./routes/triage"));
 const db_1 = require("./db");
+const DEFAULT_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://localhost:3002",
+    "http://localhost:3003",
+    "http://localhost:8081",
+    "https://happy-bush-0b1c48700.7.azurestaticapps.net",
+    "https://kind-bay-067e62600.7.azurestaticapps.net",
+];
+const envOrigins = (process.env.ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+const corsOrigins = envOrigins.length > 0
+    ? [...new Set([...DEFAULT_ALLOWED_ORIGINS, ...envOrigins])]
+    : DEFAULT_ALLOWED_ORIGINS;
 const app = (0, express_1.default)();
 const httpServer = (0, http_1.createServer)(app);
-const allowedOrigins = [
-    'http://localhost:5173',
-    'http://localhost:3002',
-    'https://happy-bush-0b1c48700.7.azurestaticapps.net'
-];
 exports.io = new socket_io_1.Server(httpServer, {
-    cors: { origin: allowedOrigins, methods: ['GET', 'POST'] },
+    cors: { origin: corsOrigins, methods: ["GET", "POST"] },
 });
 const PORT = process.env.PORT || 3001;
-app.use((0, cors_1.default)({ origin: allowedOrigins }));
+app.use((0, cors_1.default)({ origin: corsOrigins }));
 app.use(express_1.default.json());
 app.use("/api/session", session_1.default);
 app.use("/api/admin", admin_1.default);
 app.use("/api/triage", triage_1.default);
-// Serve admin dashboard
-const adminDistPath = path_1.default.join(__dirname, 'admin');
-// Admin static files (assets, index.html)
-app.use('/admin', express_1.default.static(adminDistPath, { maxAge: '1h' }));
-// Admin SPA fallback - serves index.html for all /admin routes that aren't files
-app.use('/admin', (_req, res) => {
-    res.sendFile(path_1.default.join(adminDistPath, 'index.html'), (err) => {
-        if (err) {
-            console.error('Failed to serve admin dashboard:', err);
-            res.status(404).send('Admin dashboard not found');
-        }
-    });
-});
 app.get("/", (_req, res) => {
     res.json({
         message: "Hope Pathways backend is running",
         health: "/api/health",
-        admin: "/admin",
     });
 });
 app.get("/api/health", (_req, res) => {
     res.json({ status: "ok", service: "hope-pathways-backend" });
 });
 exports.io.on("connection", (socket) => {
-    console.log(`Admin dashboard connected: ${socket.id}`);
+    console.log(`Client connected: ${socket.id}`);
+    // Users join a room for their session so admin messages reach them
+    socket.on("join_session", (sessionId) => {
+        socket.join(`session:${sessionId}`);
+        console.log(`Socket ${socket.id} joined room session:${sessionId}`);
+    });
     socket.on("disconnect", () => {
-        console.log(`Admin dashboard disconnected: ${socket.id}`);
+        console.log(`Client disconnected: ${socket.id}`);
     });
 });
 (0, db_1.initDb)()

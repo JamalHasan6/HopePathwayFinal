@@ -318,20 +318,21 @@ function Chat() {
         }
       }
 
+      setFinished(true);
       setPhase("checkin");
       setPendingTriage(null);
       setPendingAnswers([]);
       setDetailStep(0);
       setContactInfo({});
       setIsTyping(true);
-      const continueMsg = "Thank you. I'm still here with you — we can keep talking for as long as you need. What feels most important for you right now?";
+      const closingMsg = "Thank you for reaching out today. Your details have been saved and our team will follow up with you. Take care of yourself — and remember, Lifeline is always available on **13 11 14** if you need someone to talk to.";
       setTimeout(() => {
         setIsTyping(false);
         setMessages((prev) => [
           ...prev,
-          { text: continueMsg, role: "assistant" },
+          { text: closingMsg, role: "assistant" },
         ]);
-      }, typingDelay(continueMsg));
+      }, typingDelay(closingMsg));
     }, 2400);
   }
 
@@ -374,15 +375,10 @@ function Chat() {
       </div>
 
       {phase === "checkin" && !finished && (
-        <button className="btn btn-secondary btn-small" onClick={handleEndChat} disabled={endingChat}>
+        <button className="end-chat-link" onClick={handleEndChat} disabled={endingChat}>
           {endingChat ? "One moment..." : "I'm ready to finish"}
         </button>
       )}
-
-      {/* Restart */}
-      <button className="restart-link" onClick={handleRestart}>
-        ↻ Restart demo
-      </button>
     </div>
   );
 }
