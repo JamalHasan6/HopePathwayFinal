@@ -167,28 +167,6 @@ function Chat() {
     setEndingChat(false);
   }
 
-  function handleRestart() {
-    localStorage.removeItem("hp_answers");
-    localStorage.removeItem("hp_resultType");
-    localStorage.removeItem("hp_triage");
-    localStorage.removeItem(SESSION_STORAGE_KEY);
-    setCurrentStep(0);
-    setDraft("");
-    setFinished(false);
-    setAnswers([]);
-    setAskedQuestions([OPENING_MESSAGE]);
-    setPhase("checkin");
-    setPendingTriage(null);
-    setPendingAnswers([]);
-    setDetailStep(0);
-    setContactInfo({});
-    setIsTyping(false);
-    setMessages([{ text: OPENING_MESSAGE, role: "assistant" }]);
-    triageDataRef.current = null;
-
-    sessionIdRef.current = null;
-  }
-
   function beginDetailsCollection(
     message: string,
     triage: TriagePayload,
