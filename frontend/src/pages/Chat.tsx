@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import ChatBubble from "../components/ChatBubble";
+import TypingIndicator from "../components/TypingIndicator";
 import { CheckInAnswer, ResultType } from "../types";
 import { apiUrl } from "../config";
 import { isCrisisText } from "../constants/crisis";
@@ -22,12 +23,22 @@ interface NextQuestionPayload {
 }
 
 const OPENING_MESSAGE =
-  "Hi, I am really glad you are here. I am a support navigator with Hope Pathways from LMNSPN. How have you been feeling today, or what brought you here?";
+  "Hi there — I'm really glad you reached out. You don't need to have the right words, whatever you're feeling is okay to share here. What's been on your mind, or what brought you here today?";
 const SESSION_STORAGE_KEY = "hp_session_id";
+
+const CRISIS_INLINE_MESSAGE =
+  "I hear you, and I want you to know that what you're feeling matters. You are not alone right now.\n\nIf you are in immediate danger, please reach out now:\n**Lifeline: 13 11 14** (24/7)\n**Emergency: 000**\n**Suicide Call Back: 1300 659 467**\n\nI'm still here with you. I'd like to take a couple of details so our team can follow up and support you properly.";
 
 interface Message {
   text: string;
   role: "assistant" | "user";
+}
+
+function typingDelay(text: string): number {
+  // Simulate reading/typing time — longer messages take longer
+  const base = 800;
+  const perChar = 12;
+  return Math.min(base + text.length * perChar, 2200);
 }
 
 function Chat() {
@@ -45,8 +56,10 @@ function Chat() {
   const [detailStep, setDetailStep] = useState(0);
   const [contactInfo, setContactInfo] = useState<{ name?: string; phone?: string }>({});
   const [endingChat, setEndingChat] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
+  const triageDataRef = useRef<TriagePayload | null>(null);
 
   // Restore existing chat session id if present so one chat maps to one backend session.
   useEffect(() => {
@@ -101,29 +114,37 @@ function Chat() {
       }).catch((err) => console.error("[Chat] Failed to persist answer:", err));
     }
 
-    // If crisis language appears, immediately move to details intake.
+    // If crisis language appears, show support inline FIRST, then move to details.
     if (isCrisisText(text)) {
+      setIsTyping(true);
       const triage = await fetchAITriage(newAnswers, askedQuestions);
+      await new Promise((r) => setTimeout(r, typingDelay(CRISIS_INLINE_MESSAGE)));
+      setIsTyping(false);
+      setMessages((prev) => [...prev, { text: CRISIS_INLINE_MESSAGE, role: "assistant" }]);
+      await new Promise((r) => setTimeout(r, 2000));
       beginDetailsCollection(
-        "Thank you for trusting me with that. If it is okay with you, I would like to ask a couple of contact details so our team can support you quickly.",
+        "Could we have your phone number in case we lose contact? You can type 'skip' if you'd prefer not to.",
         triage,
         newAnswers
       );
       return;
     }
 
+    setIsTyping(true);
     const next = await fetchAINextQuestion(newAnswers, askedQuestions);
     const fallbackQuestion = buildNextPrompt(text);
     const nextQuestion = next.question.trim() || fallbackQuestion;
     const assistantText = next.shouldComplete
-      ? `${nextQuestion} When you are ready, use End Chat to finish and share your contact details.`
+      ? `${nextQuestion} Whenever you feel ready, you can tap "I'm ready to finish" below.`
       : nextQuestion;
 
+    const delay = typingDelay(assistantText);
     setTimeout(() => {
+      setIsTyping(false);
       setCurrentStep(newAnswers.length);
       setAskedQuestions((prev) => [...prev, nextQuestion]);
       setMessages((prev) => [...prev, { text: assistantText, role: "assistant" }]);
-    }, 300);
+    }, delay);
   }
 
   async function handleEndChat() {
@@ -131,18 +152,18 @@ function Chat() {
     if (answers.length === 0) {
       setMessages((prev) => [
         ...prev,
-        { text: "I can end the chat once you share at least one message so I can understand how to support you.", role: "assistant" },
+        { text: "Take your time — I'd love to hear at least a little about what's going on before we wrap up, so I can point you in the right direction.", role: "assistant" },
       ]);
       return;
     }
 
     setEndingChat(true);
+    setIsTyping(true);
     const triage = await fetchAITriage(answers, askedQuestions);
-    beginDetailsCollection(
-      "Thank you for sharing with me today. Before we finish, could I take a few contact details so we can follow up and support you properly?",
-      triage,
-      answers
-    );
+    const msg = "Thank you for sharing with me today — it means a lot that you trusted me with this. Before we finish, could I take a couple of details so someone from our team can check in on you?";
+    await new Promise((r) => setTimeout(r, typingDelay(msg)));
+    setIsTyping(false);
+    beginDetailsCollection(msg, triage, answers);
     setEndingChat(false);
   }
 
@@ -161,7 +182,9 @@ function Chat() {
     setPendingAnswers([]);
     setDetailStep(0);
     setContactInfo({});
+    setIsTyping(false);
     setMessages([{ text: OPENING_MESSAGE, role: "assistant" }]);
+    triageDataRef.current = null;
 
     sessionIdRef.current = null;
   }
@@ -173,6 +196,7 @@ function Chat() {
   ) {
     setPendingTriage(triage);
     setPendingAnswers(finalAnswers);
+    triageDataRef.current = triage;
     setPhase("details");
     setDetailStep(0);
     setContactInfo({});
@@ -181,7 +205,7 @@ function Chat() {
       setMessages((prev) => [
         ...prev,
         {
-          text: `${message}\n\nCould we have your phone number in case we lose contact? You can type 'skip' if you'd prefer not to.`,
+          text: message,
           role: "assistant",
         },
       ]);
@@ -263,12 +287,12 @@ function Chat() {
     finalAnswers: CheckInAnswer[],
     details?: { name?: string; phone?: string }
   ) {
-    const triageBlock = `<TRIAGE>\n${JSON.stringify(triage, null, 2)}\n</TRIAGE>`;
-    const assistantMessage = `${message}\n\n${triageBlock}`;
+    setIsTyping(true);
 
     setTimeout(() => {
-      setMessages((prev) => [...prev, { text: assistantMessage, role: "assistant" }]);
-    }, 300);
+      setIsTyping(false);
+      setMessages((prev) => [...prev, { text: message, role: "assistant" }]);
+    }, typingDelay(message));
 
     setTimeout(async () => {
       localStorage.setItem("hp_answers", JSON.stringify(finalAnswers));
@@ -299,14 +323,16 @@ function Chat() {
       setPendingAnswers([]);
       setDetailStep(0);
       setContactInfo({});
-      setMessages((prev) => [
-        ...prev,
-        {
-          text: "Thank you. We can keep talking. What feels most important for you right now?",
-          role: "assistant",
-        },
-      ]);
-    }, 1600);
+      setIsTyping(true);
+      const continueMsg = "Thank you. I'm still here with you — we can keep talking for as long as you need. What feels most important for you right now?";
+      setTimeout(() => {
+        setIsTyping(false);
+        setMessages((prev) => [
+          ...prev,
+          { text: continueMsg, role: "assistant" },
+        ]);
+      }, typingDelay(continueMsg));
+    }, 2400);
   }
 
   return (
@@ -320,8 +346,9 @@ function Chat() {
       {/* Messages */}
       <div className="chat-messages">
         {messages.map((msg, i) => (
-          <ChatBubble key={i} text={msg.role === "assistant" ? stripTriageBlock(msg.text) : msg.text} role={msg.role} />
+          <ChatBubble key={i} text={msg.text} role={msg.role} />
         ))}
+        {isTyping && <TypingIndicator />}
         <div ref={messagesEndRef} />
       </div>
 
@@ -348,7 +375,7 @@ function Chat() {
 
       {phase === "checkin" && !finished && (
         <button className="btn btn-secondary btn-small" onClick={handleEndChat} disabled={endingChat}>
-          {endingChat ? "Ending..." : "End Chat"}
+          {endingChat ? "One moment..." : "I'm ready to finish"}
         </button>
       )}
 
@@ -525,10 +552,6 @@ function classificationToResultType(classification: Classification): ResultType 
   if (classification === "peer_support") return "peer";
   if (classification === "self_guided") return "info";
   return "hub";
-}
-
-function stripTriageBlock(text: string): string {
-  return text.replace(/\n\n<TRIAGE>[\s\S]*<\/TRIAGE>/g, "");
 }
 
 export default Chat;
