@@ -5,6 +5,7 @@ import API from '../config/api';
 import StatCard from '../components/StatCard';
 import SessionsTable from '../components/SessionsTable';
 import SessionDetailPanel from '../components/SessionDetailPanel';
+import HumanChatPanel from '../components/HumanChatPanel';
 import styles from './Dashboard.module.css';
 
 const API_URL = `${API.endpoints.admin}/sessions`;
@@ -30,6 +31,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
+  const [chatSession, setChatSession] = useState<Session | null>(null);
   const [crisisAlerts, setCrisisAlerts] = useState<CrisisAlert[]>([]);
 
   const handleRowClick = useCallback((session: Session) => {
@@ -38,6 +40,14 @@ export default function Dashboard() {
 
   const handleClosePanel = useCallback(() => {
     setSelectedSession(null);
+  }, []);
+
+  const handleChatClick = useCallback((session: Session) => {
+    setChatSession(session);
+  }, []);
+
+  const handleCloseChat = useCallback(() => {
+    setChatSession(null);
   }, []);
 
   useEffect(() => {
@@ -103,7 +113,15 @@ export default function Dashboard() {
   }
 
   const stats = computeStats(sessions);
-  const incoming = sessions.filter((s) => s.status === 'in_progress');
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const recent = sessions.filter((s) => {
+    const d = new Date(s.created_at);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime() === today.getTime() || d.getTime() === yesterday.getTime();
+  });
 
   return (
     <div className={styles.page}>
@@ -144,15 +162,16 @@ export default function Dashboard() {
 
       <div className={styles.section}>
         <div className={styles.sectionHeader}>
-          <h2 className={styles.sectionTitle}>Incoming Sessions</h2>
-          <span className={styles.sectionBadge}>{incoming.length}</span>
+          <h2 className={styles.sectionTitle}>Recent Sessions</h2>
+          <span className={styles.sectionBadge}>{recent.length}</span>
         </div>
         <div className={styles.card}>
-          <SessionsTable sessions={incoming} onRowClick={handleRowClick} />
+          <SessionsTable sessions={recent} onRowClick={handleRowClick} onChatClick={handleChatClick} />
         </div>
       </div>
 
       <SessionDetailPanel session={selectedSession} onClose={handleClosePanel} />
+      <HumanChatPanel session={chatSession} onClose={handleCloseChat} />
     </div>
   );
 }

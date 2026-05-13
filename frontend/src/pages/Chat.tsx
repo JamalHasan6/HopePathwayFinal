@@ -39,7 +39,7 @@ function Chat() {
   const [draft, setDraft] = useState("");
   const [finished, setFinished] = useState(false);
   const [askedQuestions, setAskedQuestions] = useState<string[]>([OPENING_MESSAGE]);
-  const [phase, setPhase] = useState<"checkin" | "details">("checkin");
+  const [phase, setPhase] = useState<"checkin" | "details" | "human">("checkin");
   const [pendingTriage, setPendingTriage] = useState<TriagePayload | null>(null);
   const [pendingAnswers, setPendingAnswers] = useState<CheckInAnswer[]>([]);
   const [detailStep, setDetailStep] = useState(0);
@@ -47,6 +47,7 @@ function Chat() {
   const [endingChat, setEndingChat] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string | null>(null);
+  const seenHumanMsgIds = useRef<Set<number>>(new Set());
 
   // Restore existing chat session id if present so one chat maps to one backend session.
   useEffect(() => {
@@ -55,6 +56,33 @@ function Chat() {
       sessionIdRef.current = storedSessionId;
     }
   }, []);
+
+  // Poll for human (admin) intervention messages every 4 seconds
+  useEffect(() => {
+    if (finished) return;
+    const poll = async () => {
+      const sid = sessionIdRef.current;
+      if (!sid) return;
+      try {
+        const res = await fetch(apiUrl(`/api/session/${sid}/human-messages`));
+        if (!res.ok) return;
+        const msgs = (await res.json()) as Array<{ id: number; sender: string; message: string; created_at: string }>;
+        const newAdminMsgs = msgs.filter((m) => m.sender === "admin" && !seenHumanMsgIds.current.has(m.id));
+        if (newAdminMsgs.length > 0) {
+          newAdminMsgs.forEach((m) => seenHumanMsgIds.current.add(m.id));
+          setPhase("human");
+          setMessages((prev) => [
+            ...prev,
+            ...newAdminMsgs.map((m) => ({ text: `💬 Support Worker: ${m.message}`, role: "assistant" as const })),
+          ]);
+        }
+      } catch {
+        // backend unavailable — silently ignore
+      }
+    };
+    const interval = setInterval(poll, 4000);
+    return () => clearInterval(interval);
+  }, [finished]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -78,6 +106,21 @@ function Chat() {
   async function handleSubmit(rawText: string) {
     const text = rawText.trim();
     if (!text || finished) return;
+
+    if (phase === "human") {
+      // Human intervention mode — send reply to support worker
+      setMessages((prev) => [...prev, { text, role: "user" }]);
+      setDraft("");
+      const sessionId = sessionIdRef.current;
+      if (sessionId) {
+        fetch(apiUrl(`/api/session/${sessionId}/human-message`), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, sender: "user" }),
+        }).catch(() => {});
+      }
+      return;
+    }
 
     if (phase === "details") {
       setMessages((prev) => [...prev, { text, role: "user" }]);

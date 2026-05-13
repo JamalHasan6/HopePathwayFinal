@@ -56,4 +56,15 @@ export async function initDb(): Promise<void> {
       answer      NVARCHAR(MAX) NOT NULL
     )
   `);
+
+  await p.request().query(`
+    IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'human_chat_messages')
+    CREATE TABLE human_chat_messages (
+      id          INT IDENTITY(1,1) PRIMARY KEY,
+      session_id  NVARCHAR(36)  NOT NULL REFERENCES triage_sessions(id),
+      sender      NVARCHAR(10)  NOT NULL,
+      message     NVARCHAR(MAX) NOT NULL,
+      created_at  NVARCHAR(50)  NOT NULL
+    )
+  `);
 }

@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { Session } from '../types';
 import SessionsTable from '../components/SessionsTable';
 import SessionDetailPanel from '../components/SessionDetailPanel';
+import HumanChatPanel from '../components/HumanChatPanel';
 import styles from './Sessions.module.css';
 import API from '../config/api';
 
@@ -21,9 +22,12 @@ export default function Sessions() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>('all');
   const [selectedSession, setSelectedSession] = useState<Session | null>(null);
+  const [chatSession, setChatSession] = useState<Session | null>(null);
 
   const handleRowClick = useCallback((session: Session) => setSelectedSession(session), []);
   const handleClosePanel = useCallback(() => setSelectedSession(null), []);
+  const handleChatClick = useCallback((session: Session) => setChatSession(session), []);
+  const handleCloseChat = useCallback(() => setChatSession(null), []);
 
   useEffect(() => {
     const fetchSessions = async () => {
@@ -112,10 +116,11 @@ export default function Sessions() {
       </div>
 
       <div className={styles.card}>
-        <SessionsTable sessions={filtered} onRowClick={handleRowClick} />
+        <SessionsTable sessions={filtered} onRowClick={handleRowClick} onChatClick={handleChatClick} />
       </div>
 
       <SessionDetailPanel session={selectedSession} onClose={handleClosePanel} />
+      <HumanChatPanel session={chatSession} onClose={handleCloseChat} />
     </div>
   );
 }

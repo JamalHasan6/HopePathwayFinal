@@ -4,6 +4,7 @@ import styles from './SessionsTable.module.css';
 interface SessionsTableProps {
   sessions: Session[];
   onRowClick?: (session: Session) => void;
+  onChatClick?: (session: Session) => void;
 }
 
 const crisisLabel: Record<ResultType, string> = {
@@ -21,7 +22,7 @@ function shortId(id: string): string {
   return id.slice(0, 8).toUpperCase();
 }
 
-export default function SessionsTable({ sessions, onRowClick }: SessionsTableProps) {
+export default function SessionsTable({ sessions, onRowClick, onChatClick }: SessionsTableProps) {
   if (sessions.length === 0) {
     return (
       <div className={styles.empty}>
@@ -45,6 +46,7 @@ export default function SessionsTable({ sessions, onRowClick }: SessionsTablePro
             <th>Wants Call</th>
             <th>Notes</th>
             <th>Created At</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -80,6 +82,18 @@ export default function SessionsTable({ sessions, onRowClick }: SessionsTablePro
               <td className={styles.description}>{session.wants_call ?? '—'}</td>
               <td className={styles.description}>{session.notes ?? '—'}</td>
               <td className={styles.time}>{formatTime(session.created_at)}</td>
+              <td>
+                <button
+                  className={styles.chatBtn}
+                  title="Open human intervention chat"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onChatClick?.(session);
+                  }}
+                >
+                  💬
+                </button>
+              </td>
             </tr>
           ))}
         </tbody>
