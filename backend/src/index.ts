@@ -54,9 +54,16 @@ app.get("/api/health", (_req, res) => {
 });
 
 io.on("connection", (socket) => {
-  console.log(`Admin dashboard connected: ${socket.id}`);
+  console.log(`Client connected: ${socket.id}`);
+
+  // Users join a room for their session so admin messages reach them
+  socket.on("join_session", (sessionId: string) => {
+    socket.join(`session:${sessionId}`);
+    console.log(`Socket ${socket.id} joined room session:${sessionId}`);
+  });
+
   socket.on("disconnect", () => {
-    console.log(`Admin dashboard disconnected: ${socket.id}`);
+    console.log(`Client disconnected: ${socket.id}`);
   });
 });
 

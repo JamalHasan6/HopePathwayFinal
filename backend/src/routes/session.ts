@@ -232,6 +232,75 @@ router.get("/:id", async (req: Request, res: Response) => {
   }
 });
 
+// GET /api/session/:id/human-messages — fetch all human chat messages for a session
+router.get("/:id/human-messages", async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const pool = await getPool();
+
+    const check = await pool.request()
+      .input("id", sql.NVarChar(36), id)
+      .query("SELECT id FROM triage_sessions WHERE id = @id");
+
+    if (check.recordset.length === 0) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    const result = await pool.request()
+      .input("session_id", sql.NVarChar(36), id)
+      .query("SELECT id, sender, message, created_at FROM human_chat_messages WHERE session_id = @session_id ORDER BY id ASC");
+
+    res.json(result.recordset);
+  } catch (err) {
+    console.error("[GET /api/session/:id/human-messages]", err);
+    res.status(500).json({ error: "Failed to fetch messages" });
+  }
+});
+
+// POST /api/session/:id/human-message — send a human chat message (admin or user)
+router.post("/:id/human-message", async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { message, sender } = req.body as { message: string; sender: "admin" | "user" };
+
+    if (!message || !["admin", "user"].includes(sender)) {
+      res.status(400).json({ error: "message and sender ('admin'|'user') are required" });
+      return;
+    }
+
+    const pool = await getPool();
+
+    const check = await pool.request()
+      .input("id", sql.NVarChar(36), id)
+      .query("SELECT id FROM triage_sessions WHERE id = @id");
+
+    if (check.recordset.length === 0) {
+      res.status(404).json({ error: "Session not found" });
+      return;
+    }
+
+    const created_at = new Date().toISOString();
+    await pool.request()
+      .input("session_id", sql.NVarChar(36), id)
+      .input("sender", sql.NVarChar(10), sender)
+      .input("message", sql.NVarChar(sql.MAX), message)
+      .input("created_at", sql.NVarChar(50), created_at)
+      .query("INSERT INTO human_chat_messages (session_id, sender, message, created_at) VALUES (@session_id, @sender, @message, @created_at)");
+
+    const msgPayload = { sessionId: id, sender, message, created_at };
+    // Emit to the specific session room so user frontend can receive it
+    io.to(`session:${id}`).emit("human_message", msgPayload);
+    // Also emit to admin room so admin chat panel updates
+    io.emit("human_message", msgPayload);
+
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("[POST /api/session/:id/human-message]", err);
+    res.status(500).json({ error: "Failed to send message" });
+  }
+});
+
 function determineResult(answers: CheckInAnswer[]): ResultType {
   let crisis = false;
   let type: ResultType = "hub";
