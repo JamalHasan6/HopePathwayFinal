@@ -1,8 +1,16 @@
 import { Router, Request, Response } from "express";
 import { randomUUID } from "crypto";
 import rateLimit from "express-rate-limit";
-import sql from "mssql";
-import { getPool } from "../db";
+import {
+  createSession,
+  getAnswers,
+  getHumanMessages,
+  getSessionById,
+  insertAnswer,
+  patchSession,
+  upsertCrisisFromSignal,
+  insertHumanMessage,
+} from "../db";
 import { io } from "../index";
 import { CheckInAnswer, ContactInfo, ResultType, TriageResult } from "../types";
 import { hasCrisisSignal } from "../services/aiTriage";
@@ -30,18 +38,8 @@ router.post("/", sessionCreateLimiter, async (_req: Request, res: Response) => {
   try {
     const id = randomUUID();
     const created_at = new Date().toISOString();
-    const pool = await getPool();
-
-    await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .input("created_at", sql.NVarChar(50), created_at)
-      .query("INSERT INTO triage_sessions (id, created_at) VALUES (@id, @created_at)");
-
-    const result = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT * FROM triage_sessions WHERE id = @id");
-
-    const row = result.recordset[0];
+    createSession(id, created_at);
+    const row = getSessionById(id);
     io.emit("session_created", row);
     res.status(201).json({ sessionId: id });
   } catch (err) {
@@ -55,34 +53,20 @@ router.post("/:id/answer", answerLimiter, async (req: Request, res: Response) =>
   try {
     const { id } = req.params;
     const { step, answer } = req.body as CheckInAnswer;
-    const pool = await getPool();
+    const existing = getSessionById(id);
 
-    const check = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT id FROM triage_sessions WHERE id = @id");
-
-    if (check.recordset.length === 0) {
+    if (!existing) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
 
-    await pool.request()
-      .input("session_id", sql.NVarChar(36), id)
-      .input("step", sql.Int, step)
-      .input("answer", sql.NVarChar(sql.MAX), answer)
-      .query("INSERT INTO session_answers (session_id, step, answer) VALUES (@session_id, @step, @answer)");
+    insertAnswer(id, step, answer);
 
     // Real-time crisis escalation for immediate safety language
     if (hasCrisisSignal(answer)) {
-      await pool.request()
-        .input("id", sql.NVarChar(36), id)
-        .query(`UPDATE triage_sessions SET crisis_level = 'crisis', notes = COALESCE(notes, 'Immediate crisis language detected during active chat.') WHERE id = @id AND crisis_level != 'crisis'`);
+      upsertCrisisFromSignal(id);
 
-      const updatedResult = await pool.request()
-        .input("id", sql.NVarChar(36), id)
-        .query("SELECT * FROM triage_sessions WHERE id = @id");
-
-      const updated = updatedResult.recordset[0];
+      const updated = getSessionById(id);
       io.emit("crisis_alert", { session: updated, latestAnswer: answer, step, detectedAt: new Date().toISOString() });
       io.emit("new_triage", updated);
     }
@@ -99,45 +83,26 @@ router.post("/:id/details", async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { name, email, phone, address, wantsCall, notes, flags } = req.body as ContactInfo;
-    const pool = await getPool();
+    const existing = getSessionById(id);
 
-    const check = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT id FROM triage_sessions WHERE id = @id");
-
-    if (check.recordset.length === 0) {
+    if (!existing) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
 
     const flagsJson = flags && flags.length > 0 ? JSON.stringify(flags) : null;
 
-    await pool.request()
-      .input("name", sql.NVarChar(255), name ?? null)
-      .input("email", sql.NVarChar(255), email ?? null)
-      .input("phone", sql.NVarChar(50), phone ?? null)
-      .input("address", sql.NVarChar(500), address ?? null)
-      .input("wants_call", sql.NVarChar(50), wantsCall ?? null)
-      .input("notes", sql.NVarChar(sql.MAX), notes ?? null)
-      .input("flags", sql.NVarChar(sql.MAX), flagsJson)
-      .input("id", sql.NVarChar(36), id)
-      .query(`
-        UPDATE triage_sessions
-        SET name = COALESCE(@name, name),
-            email = COALESCE(@email, email),
-            phone = COALESCE(@phone, phone),
-            address = COALESCE(@address, address),
-            wants_call = COALESCE(@wants_call, wants_call),
-            notes = COALESCE(@notes, notes),
-            flags = COALESCE(@flags, flags)
-        WHERE id = @id
-      `);
+    patchSession(id, {
+      name: name ?? null,
+      email: email ?? null,
+      phone: phone ?? null,
+      address: address ?? null,
+      wants_call: wantsCall ?? null,
+      notes: notes ?? null,
+      flags: flagsJson,
+    });
 
-    const rowResult = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT * FROM triage_sessions WHERE id = @id");
-
-    const row = rowResult.recordset[0];
+    const row = getSessionById(id);
     io.emit("new_triage", row);
 
     res.json({ ok: true });
@@ -152,50 +117,32 @@ router.post("/:id/complete", async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { name, email, phone, address, wantsCall, notes, resultType, flags } = req.body as ContactInfo;
-    const pool = await getPool();
+    const existing = getSessionById(id);
 
-    const check = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT id FROM triage_sessions WHERE id = @id");
-
-    if (check.recordset.length === 0) {
+    if (!existing) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
 
-    const answersResult = await pool.request()
-      .input("session_id", sql.NVarChar(36), id)
-      .query("SELECT step, answer FROM session_answers WHERE session_id = @session_id ORDER BY step");
-
-    const answers = answersResult.recordset as CheckInAnswer[];
+    const answers = getAnswers(id) as CheckInAnswer[];
     const crisis_level: ResultType = resultType ?? determineResult(answers);
     const completed_at = new Date().toISOString();
     const flagsJson = flags && flags.length > 0 ? JSON.stringify(flags) : null;
 
-    await pool.request()
-      .input("crisis_level", sql.NVarChar(50), crisis_level)
-      .input("completed_at", sql.NVarChar(50), completed_at)
-      .input("name", sql.NVarChar(255), name ?? null)
-      .input("email", sql.NVarChar(255), email ?? null)
-      .input("phone", sql.NVarChar(50), phone ?? null)
-      .input("address", sql.NVarChar(500), address ?? null)
-      .input("wants_call", sql.NVarChar(50), wantsCall ?? null)
-      .input("notes", sql.NVarChar(sql.MAX), notes ?? null)
-      .input("flags", sql.NVarChar(sql.MAX), flagsJson)
-      .input("id", sql.NVarChar(36), id)
-      .query(`
-        UPDATE triage_sessions
-        SET crisis_level = @crisis_level, status = 'completed', completed_at = @completed_at,
-            name = @name, email = @email, phone = @phone, address = @address,
-            wants_call = @wants_call, notes = @notes, flags = @flags
-        WHERE id = @id
-      `);
+    patchSession(id, {
+      crisis_level,
+      status: "completed",
+      completed_at,
+      name: name ?? null,
+      email: email ?? null,
+      phone: phone ?? null,
+      address: address ?? null,
+      wants_call: wantsCall ?? null,
+      notes: notes ?? null,
+      flags: flagsJson,
+    });
 
-    const rowResult = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT * FROM triage_sessions WHERE id = @id");
-
-    const row = rowResult.recordset[0];
+    const row = getSessionById(id);
     io.emit("new_triage", row);
 
     const result: TriageResult = { resultType: crisis_level, sessionId: id };
@@ -210,22 +157,16 @@ router.post("/:id/complete", async (req: Request, res: Response) => {
 router.get("/:id", async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const pool = await getPool();
+    const session = getSessionById(id);
 
-    const sessionResult = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT * FROM triage_sessions WHERE id = @id");
-
-    if (sessionResult.recordset.length === 0) {
+    if (!session) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
 
-    const answersResult = await pool.request()
-      .input("session_id", sql.NVarChar(36), id)
-      .query("SELECT step, answer FROM session_answers WHERE session_id = @session_id ORDER BY step");
+    const answers = getAnswers(id);
 
-    res.json({ ...sessionResult.recordset[0], answers: answersResult.recordset });
+    res.json({ ...session, answers });
   } catch (err) {
     console.error("[GET /api/session/:id]", err);
     res.status(500).json({ error: "Failed to retrieve session" });
@@ -236,22 +177,16 @@ router.get("/:id", async (req: Request, res: Response) => {
 router.get("/:id/human-messages", async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const pool = await getPool();
+    const existing = getSessionById(id);
 
-    const check = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT id FROM triage_sessions WHERE id = @id");
-
-    if (check.recordset.length === 0) {
+    if (!existing) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
 
-    const result = await pool.request()
-      .input("session_id", sql.NVarChar(36), id)
-      .query("SELECT id, sender, message, created_at FROM human_chat_messages WHERE session_id = @session_id ORDER BY id ASC");
+    const result = getHumanMessages(id);
 
-    res.json(result.recordset);
+    res.json(result);
   } catch (err) {
     console.error("[GET /api/session/:id/human-messages]", err);
     res.status(500).json({ error: "Failed to fetch messages" });
@@ -269,26 +204,17 @@ router.post("/:id/human-message", async (req: Request, res: Response) => {
       return;
     }
 
-    const pool = await getPool();
+    const existing = getSessionById(id);
 
-    const check = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT id FROM triage_sessions WHERE id = @id");
-
-    if (check.recordset.length === 0) {
+    if (!existing) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
 
     const created_at = new Date().toISOString();
-    await pool.request()
-      .input("session_id", sql.NVarChar(36), id)
-      .input("sender", sql.NVarChar(10), sender)
-      .input("message", sql.NVarChar(sql.MAX), message)
-      .input("created_at", sql.NVarChar(50), created_at)
-      .query("INSERT INTO human_chat_messages (session_id, sender, message, created_at) VALUES (@session_id, @sender, @message, @created_at)");
+    const msgId = insertHumanMessage(id, sender, message, created_at);
 
-    const msgPayload = { sessionId: id, sender, message, created_at };
+    const msgPayload = { id: msgId, sessionId: id, sender, message, created_at };
     // Emit to the specific session room so user frontend can receive it
     io.to(`session:${id}`).emit("human_message", msgPayload);
     // Also emit to admin room so admin chat panel updates
@@ -328,26 +254,15 @@ router.post("/:id/message", answerLimiter, async (req: Request, res: Response) =
       return;
     }
 
-    const pool = await getPool();
+    const existing = getSessionById(id);
 
-    const check = await pool.request()
-      .input("id", sql.NVarChar(36), id)
-      .query("SELECT id FROM triage_sessions WHERE id = @id");
-
-    if (check.recordset.length === 0) {
+    if (!existing) {
       res.status(404).json({ error: "Session not found" });
       return;
     }
 
     const created_at = new Date().toISOString();
-    const insertResult = await pool.request()
-      .input("session_id", sql.NVarChar(36), id)
-      .input("sender", sql.NVarChar(10), "user")
-      .input("message", sql.NVarChar(sql.MAX), message.trim())
-      .input("created_at", sql.NVarChar(50), created_at)
-      .query("INSERT INTO human_chat_messages (session_id, sender, message, created_at) OUTPUT INSERTED.id VALUES (@session_id, @sender, @message, @created_at)");
-
-    const msgId: number = insertResult.recordset[0].id;
+    const msgId = insertHumanMessage(id, "user", message.trim(), created_at);
     const msgPayload = { id: msgId, sessionId: id, sender: "user", message: message.trim(), created_at };
     // Emit to session room AND globally so admin dashboard picks it up
     // even if the admin socket hasn't joined this specific room yet.
